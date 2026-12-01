@@ -240,3 +240,8 @@ body[data-sklep] .err{color:#b91c1c}
   .main{padding:10px}
 }
 @media (prefers-reduced-motion:reduce){.app,.sidebar{transition:none}}
+
+/* paski zaznaczonych zamówień (sumy, akcje zbiorcze) przyklejają się POD górnym paskiem – 2026-12-01.
+   --tb-h = aktualna wysokość górnego paska (mierzy assets/js/topbar.js) */
+.selection-sticky,.fx-bulk{top:calc(var(--tb-h,0px) + 10px)!important}
+@media (max-width:768px){.selection-sticky,.fx-bulk{top:calc(var(--tb-h,0px) + 6px)!important}}

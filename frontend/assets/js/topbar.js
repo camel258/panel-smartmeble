@@ -184,6 +184,13 @@
     injectStyle();
     renderTopbar();
     bindTopbar();
+    // wysokość górnego paska → --tb-h (żeby przyklejane paski stron nie wchodziły pod niego)
+    const pasek = document.getElementById('appTopbar') || document.querySelector('.content > .topbar');
+    if(pasek){
+      const ustaw = () => document.documentElement.style.setProperty('--tb-h', Math.round(pasek.getBoundingClientRect().height) + 'px');
+      ustaw();
+      if(window.ResizeObserver) new ResizeObserver(ustaw).observe(pasek); else window.addEventListener('resize', ustaw);
+    }
     bindLogout();
     initMobileMenu();
     initSmartEnter();
