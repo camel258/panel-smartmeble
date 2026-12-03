@@ -1,0 +1,416 @@
+<?php
+// Konektor MCP panelu (grafik, przepracowane dni, przypisania monterów) – 2026-12-03, zlecenie Kamila.
+// Narzędzia dla Claude: odczyt + zmiany zawsze dwuetapowo (podgląd → zatwierdź kod), dziennik paczek i cofanie.
+// Dokumentacja: docs/MCP-KONEKTOR.md. Wejście HTTP: backend/api/mcp.php. Linki dostępu: backend/api/mcp_klucz.php.
+
+const MCP_TRYBY = ['montaz' => 'install', 'warsztat' => 'workshop', 'urlop' => 'leave', 'wolne' => 'day_off', 'l4' => 'sick', 'inne' => 'custom'];
+const MCP_TRYBY_SPECJALNE = ['leave', 'day_off', 'sick', 'custom'];
+const MCP_PODGLAD_MIN = 30;          // ważność kodu podglądu
+const MCP_MAKS_ZMIAN = 600;          // jedna paczka
+const MCP_DNI_TYG = ['niedziela', 'poniedziałek', 'wtorek', 'środa', 'czwartek', 'piątek', 'sobota'];
+
+class McpBlad extends Exception {}
+
+function mcp_schemat(PDO $pdo): void {
+  static $ok = false; if ($ok) return; $ok = true;
+  $pdo->exec("CREATE TABLE IF NOT EXISTS mcp_tokeny (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, user_id INT UNSIGNED NOT NULL, token_hash CHAR(64) NOT NULL UNIQUE,
+    aktywny TINYINT(1) NOT NULL DEFAULT 1, utworzono DATETIME NOT NULL, ostatnio DATETIME NULL, KEY (user_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+  $pdo->exec("CREATE TABLE IF NOT EXISTS mcp_paczki (
+    id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, user_id INT UNSIGNED NOT NULL, kod CHAR(10) NOT NULL UNIQUE,
+    rodzaj ENUM('grafik','przypisania') NOT NULL, opis VARCHAR(255) NOT NULL, plan_json LONGTEXT NOT NULL,
+    przed_json LONGTEXT NULL, po_json LONGTEXT NULL, stan ENUM('podglad','zapisana','cofnieta') NOT NULL DEFAULT 'podglad',
+    utworzono DATETIME NOT NULL, zapisano DATETIME NULL, cofnieto DATETIME NULL, KEY (user_id), KEY (stan)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+  $pdo->exec("CREATE TABLE IF NOT EXISTS mcp_log (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, token_id INT UNSIGNED NOT NULL, narzedzie VARCHAR(40) NOT NULL,
+    ok TINYINT(1) NOT NULL, czas DATETIME NOT NULL, KEY (token_id, czas)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+}
+
+/** Kto może używać konektora: lista id w .env MCP_UZYTKOWNICY (domyślnie Daniel=2 i Kamil=1), tylko Administrator/Super Admin. */
+function mcp_dozwoleni(): array {
+  return array_values(array_filter(array_map('intval', explode(',', (string)envv('MCP_UZYTKOWNICY', '1,2')))));
+}
+function mcp_moze(array $user): bool {
+  return in_array((int)$user['id'], mcp_dozwoleni(), true) && in_array((int)$user['role_id'], [1, 999], true) && (int)($user['is_active'] ?? 1) === 1;
+}
+
+// ── pomocnicze ──
+function mcp_data($v, string $pole): string {
+  $v = trim((string)$v);
+  if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $v) || !checkdate((int)substr($v, 5, 2), (int)substr($v, 8, 2), (int)substr($v, 0, 4))) throw new McpBlad("Pole „{$pole}” musi być datą RRRR-MM-DD (podano: {$v}).");
+  $t = strtotime($v);
+  if ($t < strtotime('-15 months') || $t > strtotime('+15 months')) throw new McpBlad("Data {$v} jest poza dozwolonym zakresem (±15 miesięcy od dziś).");
+  return $v;
+}
+function mcp_zakres(array $a, int $maksDni): array {
+  $od = mcp_data($a['od'] ?? '', 'od'); $do = mcp_data($a['do'] ?? $od, 'do');
+  if ($do < $od) throw new McpBlad('„do” jest wcześniej niż „od”.');
+  if ((strtotime($do) - strtotime($od)) / 86400 > $maksDni) throw new McpBlad("Zakres może mieć najwyżej {$maksDni} dni.");
+  return [$od, $do];
+}
+function mcp_tryb_nazwa(string $mode): string { $m = array_flip(MCP_TRYBY); return $m[$mode] ?? ($mode === '' ? 'nieznany (stary wpis)' : $mode); }
+function mcp_procent($v): float {
+  $p = round((float)str_replace(',', '.', (string)($v ?? 100)), 2);
+  if ($p <= 0 || $p > 100) throw new McpBlad("Procent dnia musi być od 1 do 100 (podano: {$v}).");
+  return $p;
+}
+function mcp_osoby(PDO $pdo): array {
+  static $o = null; if ($o !== null) return $o;
+  $o = [];
+  foreach ($pdo->query('SELECT u.id, u.full_name, u.is_active, r.name rola FROM users u LEFT JOIN roles r ON r.id=u.role_id')->fetchAll(PDO::FETCH_ASSOC) as $r) $o[(int)$r['id']] = $r;
+  return $o;
+}
+function mcp_osoba(PDO $pdo, $id): array {
+  $o = mcp_osoby($pdo)[(int)$id] ?? null;
+  if (!$o) throw new McpBlad("Nie ma pracownika o id {$id}. Użyj narzędzia „pracownicy”.");
+  return $o;
+}
+function mcp_zamowienie(PDO $pdo, $id): array {
+  static $c = [];
+  $id = (int)$id;
+  if (!isset($c[$id])) {
+    $st = $pdo->prepare("SELECT id, TRIM(CONCAT(COALESCE(client_first_name,''),' ',COALESCE(client_last_name,''))) klient, install_city miasto, COALESCE(is_deleted,0) usuniete FROM orders WHERE id=?");
+    $st->execute([$id]); $c[$id] = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+  }
+  if (!$c[$id] || $c[$id]['usuniete']) throw new McpBlad("Nie ma zamówienia o id {$id} (albo jest usunięte). Użyj „zamowienia_szukaj”.");
+  return $c[$id];
+}
+function mcp_wpis_opis(PDO $pdo, array $w): string {
+  $o = mcp_osoby($pdo)[(int)$w['user_id']]['full_name'] ?? ('#' . $w['user_id']);
+  $z = (int)$w['order_id'] > 0 ? ' – zam. #' . $w['order_id'] . ' ' . (mcp_zamowienie_bez_bledu($pdo, (int)$w['order_id'])) : '';
+  $n = trim((string)($w['note'] ?? '')) !== '' ? ' („' . trim($w['note']) . '”)' : '';
+  return $w['work_date'] . ' ' . $o . ': ' . mcp_tryb_nazwa((string)$w['work_mode']) . ' ' . rtrim(rtrim(number_format((float)$w['work_percent'], 2, '.', ''), '0'), '.') . '%' . $z . $n;
+}
+function mcp_zamowienie_bez_bledu(PDO $pdo, int $id): string { try { return mcp_zamowienie($pdo, $id)['klient']; } catch (McpBlad $e) { return '(brak)'; } }
+function mcp_kod(): string { return substr(str_replace(['+', '/', '='], '', base64_encode(random_bytes(12))), 0, 10); }
+
+// ── definicje narzędzi (MCP tools/list) ──
+function mcp_narzedzia(): array {
+  $data = ['type' => 'string', 'description' => 'Data RRRR-MM-DD'];
+  return [
+    ['name' => 'pracownicy', 'description' => 'Lista pracowników panelu (id, imię i nazwisko, rola). Id są potrzebne do grafiku i przypisań.',
+      'inputSchema' => ['type' => 'object', 'properties' => ['tylko_aktywni' => ['type' => 'boolean', 'default' => true], 'szukaj' => ['type' => 'string', 'description' => 'Fragment nazwiska/imienia']]],
+      'annotations' => ['readOnlyHint' => true]],
+    ['name' => 'zamowienia_szukaj', 'description' => 'Szuka zamówień (klient, miasto, przedmiot, numer). Zwraca id, klienta, status, daty montażu, osobę rozpisującą i monterów. Bez kwot.',
+      'inputSchema' => ['type' => 'object', 'properties' => ['szukaj' => ['type' => 'string', 'description' => 'Nazwisko, miasto, fragment opisu albo numer zamówienia'], 'tylko_aktywne' => ['type' => 'boolean', 'default' => true, 'description' => 'false = także zakończone'], 'limit' => ['type' => 'integer', 'default' => 30, 'maximum' => 100]]],
+      'annotations' => ['readOnlyHint' => true]],
+    ['name' => 'grafik', 'description' => 'Wpisy grafiku pracy w zakresie dat (najwyżej 62 dni), opcjonalnie jednego pracownika. Każdy wpis ma id (potrzebne do zmiany/usunięcia), datę, pracownika, rodzaj (montaz, warsztat, urlop, wolne, l4, inne), procent dnia, zamówienie i notatkę.',
+      'inputSchema' => ['type' => 'object', 'properties' => ['od' => $data, 'do' => $data, 'pracownik_id' => ['type' => 'integer']], 'required' => ['od', 'do']],
+      'annotations' => ['readOnlyHint' => true]],
+    ['name' => 'zestawienie_dni', 'description' => 'Ile dni przepracował każdy pracownik w zakresie dat (najwyżej 366 dni): razem, montaż, warsztat, urlop, wolne, L4, inne; z podziałem na zamówienia oraz listą dni roboczych (pon–pt) bez żadnego wpisu. Dzień = suma procentów / 100.',
+      'inputSchema' => ['type' => 'object', 'properties' => ['od' => $data, 'do' => $data, 'pracownik_id' => ['type' => 'integer']], 'required' => ['od', 'do']],
+      'annotations' => ['readOnlyHint' => true]],
+    ['name' => 'przypisania', 'description' => 'Monterzy przypisani do zamówienia.',
+      'inputSchema' => ['type' => 'object', 'properties' => ['zamowienie_id' => ['type' => 'integer']], 'required' => ['zamowienie_id']],
+      'annotations' => ['readOnlyHint' => true]],
+    ['name' => 'grafik_zmien', 'description' => "PODGLĄD zmian w grafiku – niczego nie zapisuje. Zwraca listę zmian i kod; zapis dopiero narzędziem „zatwierdz” po zgodzie użytkownika. Akcje:\n- dodaj: {akcja:'dodaj', data, pracownik_id, rodzaj, procent?, zamowienie_id?, notatka?} – dopisuje wpis (inne wpisy tego dnia zostają);\n- ustaw_dzien: {akcja:'ustaw_dzien', data, pracownik_id, wpisy:[{rodzaj, procent?, zamowienie_id?, notatka?}]} – zastępuje cały dzień pracownika (pusta lista = wyczyść dzień);\n- zmien: {akcja:'zmien', id, ...pola do zmiany};\n- usun: {akcja:'usun', id}.\nRodzaj: montaz | warsztat (wymagają zamowienie_id) | urlop | wolne | l4 | inne. Procent domyślnie 100; suma procentów pracownika w dniu ≤ 100. Najwyżej 600 zmian w paczce.",
+      'inputSchema' => ['type' => 'object', 'properties' => ['opis' => ['type' => 'string', 'description' => 'Krótki opis paczki, np. „grafik grudzień 2026 z pliku Daniela”'], 'zmiany' => ['type' => 'array', 'items' => ['type' => 'object']]], 'required' => ['zmiany']]],
+    ['name' => 'przypisania_zmien', 'description' => "PODGLĄD zmian przypisań monterów do zamówień – niczego nie zapisuje; zapis narzędziem „zatwierdz”. Zmiany: [{akcja:'dodaj'|'usun', zamowienie_id, pracownik_id}].",
+      'inputSchema' => ['type' => 'object', 'properties' => ['opis' => ['type' => 'string'], 'zmiany' => ['type' => 'array', 'items' => ['type' => 'object']]], 'required' => ['zmiany']]],
+    ['name' => 'zatwierdz', 'description' => 'Zapisuje w panelu paczkę zmian przygotowaną przez grafik_zmien albo przypisania_zmien. Używaj TYLKO po wyraźnej zgodzie użytkownika na pokazany podgląd. Kod jest ważny 30 minut i działa raz.',
+      'inputSchema' => ['type' => 'object', 'properties' => ['kod' => ['type' => 'string']], 'required' => ['kod']],
+      'annotations' => ['destructiveHint' => true]],
+    ['name' => 'historia', 'description' => 'Ostatnie zapisane paczki zmian z konektora (numer, kiedy, kto, opis, stan) – do sprawdzenia i ewentualnego cofnięcia.',
+      'inputSchema' => ['type' => 'object', 'properties' => ['limit' => ['type' => 'integer', 'default' => 20]]],
+      'annotations' => ['readOnlyHint' => true]],
+    ['name' => 'cofnij', 'description' => 'Cofa zapisaną paczkę zmian (numer z „historia”). Przywraca stan sprzed paczki; wiersze zmienione później w panelu pomija i je wypisuje. Używaj tylko na wyraźną prośbę użytkownika.',
+      'inputSchema' => ['type' => 'object', 'properties' => ['paczka' => ['type' => 'integer']], 'required' => ['paczka']],
+      'annotations' => ['destructiveHint' => true]],
+  ];
+}
+
+function mcp_wywolaj(PDO $pdo, array $user, string $nazwa, array $a): array {
+  switch ($nazwa) {
+    case 'pracownicy': return mcp_t_pracownicy($pdo, $a);
+    case 'zamowienia_szukaj': return mcp_t_zamowienia($pdo, $a);
+    case 'grafik': return mcp_t_grafik($pdo, $a);
+    case 'zestawienie_dni': return mcp_t_zestawienie($pdo, $a);
+    case 'przypisania': return mcp_t_przypisania($pdo, $a);
+    case 'grafik_zmien': return mcp_t_grafik_zmien($pdo, $user, $a);
+    case 'przypisania_zmien': return mcp_t_przypisania_zmien($pdo, $user, $a);
+    case 'zatwierdz': return mcp_t_zatwierdz($pdo, $user, $a);
+    case 'historia': return mcp_t_historia($pdo, $a);
+    case 'cofnij': return mcp_t_cofnij($pdo, $user, $a);
+  }
+  throw new McpBlad("Nieznane narzędzie: {$nazwa}");
+}
+
+// ── odczyt ──
+function mcp_t_pracownicy(PDO $pdo, array $a): array {
+  $w = []; $p = [];
+  if (($a['tylko_aktywni'] ?? true) !== false) $w[] = 'COALESCE(u.is_active,1)=1';
+  if (trim((string)($a['szukaj'] ?? '')) !== '') { $w[] = 'u.full_name LIKE ?'; $p[] = '%' . trim($a['szukaj']) . '%'; }
+  $st = $pdo->prepare('SELECT u.id, u.full_name imie_nazwisko, r.name rola, COALESCE(u.is_active,1) aktywny FROM users u LEFT JOIN roles r ON r.id=u.role_id' . ($w ? ' WHERE ' . implode(' AND ', $w) : '') . ' ORDER BY r.name, u.full_name');
+  $st->execute($p);
+  return ['pracownicy' => $st->fetchAll(PDO::FETCH_ASSOC)];
+}
+function mcp_t_zamowienia(PDO $pdo, array $a): array {
+  $w = ['COALESCE(o.is_deleted,0)=0']; $p = [];
+  if (($a['tylko_aktywne'] ?? true) !== false) { $w[] = 'COALESCE(o.is_finished,0)=0'; $w[] = "NOT EXISTS (SELECT 1 FROM order_statuses sx WHERE sx.id=o.status_id AND LOWER(sx.name) LIKE '%zakończ%')"; }
+  $q = trim((string)($a['szukaj'] ?? ''));
+  if ($q !== '') {
+    if (ctype_digit($q)) { $w[] = 'o.id=?'; $p[] = (int)$q; }
+    else { $w[] = "(CONCAT(COALESCE(o.client_first_name,''),' ',COALESCE(o.client_last_name,'')) LIKE ? OR o.install_city LIKE ? OR o.item_description LIKE ?)"; array_push($p, "%$q%", "%$q%", "%$q%"); }
+  }
+  $lim = max(1, min(100, (int)($a['limit'] ?? 30)));
+  $st = $pdo->prepare("SELECT o.id, TRIM(CONCAT(COALESCE(o.client_first_name,''),' ',COALESCE(o.client_last_name,''))) klient, o.install_city miasto,
+      LEFT(o.item_description,160) przedmiot, s.name status, DATE_FORMAT(o.install_date,'%Y-%m-%d') data_montazu, DATE_FORMAT(o.install_date_new,'%Y-%m-%d') nowa_data_montazu,
+      DATE_FORMAT(o.measure_due_date,'%Y-%m-%d') termin_pomiaru, u.full_name rozpisujacy, COALESCE(o.is_finished,0) zakonczone,
+      (SELECT GROUP_CONCAT(CONCAT(mu.full_name,' (id ',mu.id,')') ORDER BY mu.full_name SEPARATOR ', ') FROM order_assignees oa JOIN users mu ON mu.id=oa.user_id WHERE oa.order_id=o.id) monterzy
+    FROM orders o LEFT JOIN order_statuses s ON s.id=o.status_id LEFT JOIN users u ON u.id=o.scheduler_id
+    WHERE " . implode(' AND ', $w) . " ORDER BY COALESCE(o.install_date_new,o.install_date,o.contract_date) DESC, o.id DESC LIMIT $lim");
+  $st->execute($p);
+  return ['zamowienia' => $st->fetchAll(PDO::FETCH_ASSOC)];
+}
+function mcp_t_grafik(PDO $pdo, array $a): array {
+  [$od, $do] = mcp_zakres($a, 62);
+  $w = 'w.work_date BETWEEN ? AND ?'; $p = [$od, $do];
+  if (!empty($a['pracownik_id'])) { mcp_osoba($pdo, $a['pracownik_id']); $w .= ' AND w.user_id=?'; $p[] = (int)$a['pracownik_id']; }
+  $st = $pdo->prepare("SELECT w.id, DATE_FORMAT(w.work_date,'%Y-%m-%d') data, w.user_id pracownik_id, u.full_name pracownik, w.work_mode, w.work_percent procent,
+      NULLIF(w.order_id,0) zamowienie_id, TRIM(CONCAT(COALESCE(o.client_first_name,''),' ',COALESCE(o.client_last_name,''))) klient, w.note notatka
+    FROM work_schedule_entries w LEFT JOIN users u ON u.id=w.user_id LEFT JOIN orders o ON o.id=w.order_id WHERE $w ORDER BY w.work_date, u.full_name, w.id");
+  $st->execute($p);
+  $wpisy = [];
+  foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+    $r['dzien'] = MCP_DNI_TYG[(int)date('w', strtotime($r['data']))];
+    $r['rodzaj'] = mcp_tryb_nazwa((string)$r['work_mode']); unset($r['work_mode']);
+    $r['procent'] = (float)$r['procent'];
+    if (!$r['zamowienie_id']) unset($r['klient']);
+    $wpisy[] = $r;
+  }
+  return ['od' => $od, 'do' => $do, 'liczba_wpisow' => count($wpisy), 'wpisy' => $wpisy];
+}
+function mcp_t_zestawienie(PDO $pdo, array $a): array {
+  [$od, $do] = mcp_zakres($a, 366);
+  $w = 'w.work_date BETWEEN ? AND ?'; $p = [$od, $do];
+  if (!empty($a['pracownik_id'])) { mcp_osoba($pdo, $a['pracownik_id']); $w .= ' AND w.user_id=?'; $p[] = (int)$a['pracownik_id']; }
+  $st = $pdo->prepare("SELECT w.user_id, DATE_FORMAT(w.work_date,'%Y-%m-%d') d, w.work_mode, w.work_percent, w.order_id,
+      TRIM(CONCAT(COALESCE(o.client_first_name,''),' ',COALESCE(o.client_last_name,''))) klient
+    FROM work_schedule_entries w LEFT JOIN orders o ON o.id=w.order_id WHERE $w");
+  $st->execute($p);
+  $osoby = mcp_osoby($pdo); $wyn = []; $dni = [];
+  foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $r) {
+    $u = (int)$r['user_id']; $czesc = (float)$r['work_percent'] / 100; $rodzaj = mcp_tryb_nazwa((string)$r['work_mode']);
+    if (!isset($wyn[$u])) $wyn[$u] = ['pracownik_id' => $u, 'pracownik' => $osoby[$u]['full_name'] ?? "#$u", 'dni_pracy' => 0, 'montaz' => 0, 'warsztat' => 0, 'urlop' => 0, 'wolne' => 0, 'l4' => 0, 'inne' => 0, 'nieznany_rodzaj' => 0, 'zamowienia' => []];
+    $klucz = isset($wyn[$u][$rodzaj]) ? $rodzaj : 'nieznany_rodzaj';
+    $wyn[$u][$klucz] += $czesc;
+    if (in_array($rodzaj, ['montaz', 'warsztat'], true)) {
+      $wyn[$u]['dni_pracy'] += $czesc;
+      $z = (int)$r['order_id'];
+      if (!isset($wyn[$u]['zamowienia'][$z])) $wyn[$u]['zamowienia'][$z] = ['zamowienie_id' => $z, 'klient' => $r['klient'], 'montaz' => 0, 'warsztat' => 0];
+      $wyn[$u]['zamowienia'][$z][$rodzaj] += $czesc;
+    }
+    $dni[$u][$r['d']] = true;
+  }
+  $robocze = []; for ($t = strtotime($od); $t <= strtotime($do); $t += 86400) if ((int)date('N', $t) <= 5) $robocze[] = date('Y-m-d', $t);
+  foreach ($wyn as $u => &$x) {
+    foreach (['dni_pracy', 'montaz', 'warsztat', 'urlop', 'wolne', 'l4', 'inne', 'nieznany_rodzaj'] as $k) $x[$k] = round($x[$k], 2);
+    $x['zamowienia'] = array_values(array_map(function ($z) { $z['montaz'] = round($z['montaz'], 2); $z['warsztat'] = round($z['warsztat'], 2); return $z; }, $x['zamowienia']));
+    $x['dni_robocze_bez_wpisu'] = array_values(array_filter($robocze, fn($d) => empty($dni[$u][$d])));
+  }
+  unset($x);
+  usort($wyn, fn($a1, $b1) => strcmp($a1['pracownik'], $b1['pracownik']));
+  return ['od' => $od, 'do' => $do, 'dni_robocze_w_zakresie' => count($robocze), 'uwaga' => 'dni_pracy = montaż + warsztat; urlop/wolne/L4/inne osobno; „nieznany_rodzaj” to stare wpisy specjalne zapisane bez rodzaju', 'pracownicy' => array_values($wyn)];
+}
+function mcp_t_przypisania(PDO $pdo, array $a): array {
+  $z = mcp_zamowienie($pdo, $a['zamowienie_id'] ?? 0);
+  $st = $pdo->prepare('SELECT u.id pracownik_id, u.full_name pracownik FROM order_assignees a JOIN users u ON u.id=a.user_id WHERE a.order_id=? ORDER BY u.full_name');
+  $st->execute([$z['id']]);
+  return ['zamowienie_id' => (int)$z['id'], 'klient' => $z['klient'], 'monterzy' => $st->fetchAll(PDO::FETCH_ASSOC)];
+}
+
+// ── zmiany: grafik ──
+function mcp_wpis_z_arg(PDO $pdo, array $e, string $data, int $userId): array {
+  $rodzaj = strtolower(trim((string)($e['rodzaj'] ?? 'montaz')));
+  $rodzaj = strtr($rodzaj, ['ż' => 'z', 'ą' => 'a']);
+  if (!isset(MCP_TRYBY[$rodzaj])) throw new McpBlad("Nieznany rodzaj „{$rodzaj}”. Dozwolone: montaz, warsztat, urlop, wolne, l4, inne.");
+  $mode = MCP_TRYBY[$rodzaj];
+  $order = (int)($e['zamowienie_id'] ?? 0);
+  if (in_array($mode, ['install', 'workshop'], true)) { if ($order <= 0) throw new McpBlad("Wpis {$data} ({$rodzaj}) wymaga zamowienie_id."); mcp_zamowienie($pdo, $order); }
+  elseif ($order > 0) mcp_zamowienie($pdo, $order);
+  $note = mb_substr(trim((string)($e['notatka'] ?? '')), 0, 255);
+  return ['work_date' => $data, 'user_id' => $userId, 'order_id' => $order, 'work_mode' => $mode, 'work_percent' => mcp_procent($e['procent'] ?? 100), 'note' => $note];
+}
+function mcp_t_grafik_zmien(PDO $pdo, array $user, array $a): array {
+  $zm = $a['zmiany'] ?? null;
+  if (!is_array($zm) || !$zm) throw new McpBlad('Podaj listę „zmiany”.');
+  if (count($zm) > MCP_MAKS_ZMIAN) throw new McpBlad('Za dużo zmian w jednej paczce (najwyżej ' . MCP_MAKS_ZMIAN . '). Podziel na mniejsze.');
+  $plan = ['dodaj' => [], 'usun' => [], 'zmien' => []];   // usun/zmien: id → stary wiersz
+  $dotkniete = [];   // user|data → true (do sprawdzenia sumy procentów)
+  $pobierz = $pdo->prepare('SELECT id, DATE_FORMAT(work_date,"%Y-%m-%d") work_date, user_id, order_id, work_mode, work_percent, note FROM work_schedule_entries WHERE id=?');
+  $dnia = $pdo->prepare('SELECT id, DATE_FORMAT(work_date,"%Y-%m-%d") work_date, user_id, order_id, work_mode, work_percent, note FROM work_schedule_entries WHERE user_id=? AND work_date=?');
+  foreach ($zm as $i => $e) {
+    if (!is_array($e)) throw new McpBlad("Zmiana nr " . ($i + 1) . " nie jest obiektem.");
+    $akcja = (string)($e['akcja'] ?? '');
+    $nr = 'Zmiana nr ' . ($i + 1) . ': ';
+    try {
+      if ($akcja === 'dodaj' || $akcja === 'ustaw_dzien') {
+        $data = mcp_data($e['data'] ?? '', 'data'); $u = (int)($e['pracownik_id'] ?? 0); mcp_osoba($pdo, $u);
+        if ($akcja === 'ustaw_dzien') {
+          $dnia->execute([$u, $data]);
+          foreach ($dnia->fetchAll(PDO::FETCH_ASSOC) as $s) $plan['usun'][(int)$s['id']] = $s;
+          $wp = $e['wpisy'] ?? [];
+          if (!is_array($wp)) throw new McpBlad('„wpisy” musi być listą.');
+          foreach ($wp as $x) $plan['dodaj'][] = mcp_wpis_z_arg($pdo, (array)$x, $data, $u);
+        } else {
+          $plan['dodaj'][] = mcp_wpis_z_arg($pdo, $e, $data, $u);
+        }
+        $dotkniete["$u|$data"] = true;
+      } elseif ($akcja === 'usun' || $akcja === 'zmien') {
+        $id = (int)($e['id'] ?? 0);
+        $pobierz->execute([$id]); $s = $pobierz->fetch(PDO::FETCH_ASSOC);
+        if (!$s) throw new McpBlad("nie ma wpisu grafiku o id {$id}.");
+        if ($akcja === 'usun') { $plan['usun'][$id] = $s; unset($plan['zmien'][$id]); }
+        else {
+          $nowy = ['work_date' => isset($e['data']) ? mcp_data($e['data'], 'data') : $s['work_date'], 'user_id' => isset($e['pracownik_id']) ? (int)mcp_osoba($pdo, $e['pracownik_id'])['id'] : (int)$s['user_id']];
+          $baza = ['rodzaj' => $e['rodzaj'] ?? mcp_tryb_nazwa((string)$s['work_mode']), 'procent' => $e['procent'] ?? $s['work_percent'],
+            'zamowienie_id' => array_key_exists('zamowienie_id', $e) ? $e['zamowienie_id'] : $s['order_id'], 'notatka' => array_key_exists('notatka', $e) ? $e['notatka'] : $s['note']];
+          if ($baza['rodzaj'] === 'nieznany (stary wpis)') throw new McpBlad("wpis {$id} ma nieznany rodzaj – podaj „rodzaj”.");
+          $plan['zmien'][$id] = ['przed' => $s, 'po' => mcp_wpis_z_arg($pdo, $baza, $nowy['work_date'], $nowy['user_id'])];
+          $dotkniete[$s['user_id'] . '|' . $s['work_date']] = true; $dotkniete[$nowy['user_id'] . '|' . $nowy['work_date']] = true;
+        }
+        $dotkniete[$s['user_id'] . '|' . $s['work_date']] = true;
+      } else throw new McpBlad("nieznana akcja „{$akcja}” (dozwolone: dodaj, ustaw_dzien, zmien, usun).");
+    } catch (McpBlad $ex) { throw new McpBlad($nr . $ex->getMessage()); }
+  }
+  // suma procentów w każdym dotkniętym dniu po zmianach ≤ 100
+  foreach (array_keys($dotkniete) as $k) {
+    [$u, $d] = explode('|', $k); $suma = 0.0;
+    $dnia->execute([(int)$u, $d]);
+    foreach ($dnia->fetchAll(PDO::FETCH_ASSOC) as $s) { $id = (int)$s['id']; if (isset($plan['usun'][$id])) continue; $suma += isset($plan['zmien'][$id]) ? 0 : (float)$s['work_percent']; }
+    foreach ($plan['zmien'] as $z) if ((int)$z['po']['user_id'] === (int)$u && $z['po']['work_date'] === $d) $suma += $z['po']['work_percent'];
+    foreach ($plan['dodaj'] as $z) if ((int)$z['user_id'] === (int)$u && $z['work_date'] === $d) $suma += $z['work_percent'];
+    if ($suma > 100.01) throw new McpBlad('Po zmianach ' . (mcp_osoby($pdo)[(int)$u]['full_name'] ?? "#$u") . " miałby {$d} łącznie " . round($suma, 2) . '% dnia (więcej niż 100%). Popraw procenty.');
+  }
+  foreach (array_keys($plan['zmien']) as $id) if (isset($plan['usun'][$id])) unset($plan['zmien'][$id]);
+  $n = count($plan['dodaj']) + count($plan['usun']) + count($plan['zmien']);
+  if (!$n) throw new McpBlad('Brak zmian do zapisania.');
+  $opis = mb_substr(trim((string)($a['opis'] ?? '')) ?: 'Zmiany w grafiku', 0, 200);
+  $podglad = ['dodaj' => array_map(fn($w) => mcp_wpis_opis($pdo, $w), $plan['dodaj']),
+    'usun' => array_map(fn($w) => '#' . $w['id'] . ' ' . mcp_wpis_opis($pdo, $w), array_values($plan['usun'])),
+    'zmien' => array_map(fn($z) => '#' . $z['przed']['id'] . ' ' . mcp_wpis_opis($pdo, $z['przed']) . '  →  ' . mcp_wpis_opis($pdo, $z['po']), array_values($plan['zmien']))];
+  return mcp_zapisz_podglad($pdo, $user, 'grafik', $opis, ['dodaj' => $plan['dodaj'], 'usun' => array_values($plan['usun']), 'zmien' => array_values($plan['zmien'])], $podglad);
+}
+function mcp_t_przypisania_zmien(PDO $pdo, array $user, array $a): array {
+  $zm = $a['zmiany'] ?? null;
+  if (!is_array($zm) || !$zm) throw new McpBlad('Podaj listę „zmiany”.');
+  if (count($zm) > MCP_MAKS_ZMIAN) throw new McpBlad('Za dużo zmian w jednej paczce.');
+  $jest = $pdo->prepare('SELECT 1 FROM order_assignees WHERE order_id=? AND user_id=?');
+  $plan = ['dodaj' => [], 'usun' => []]; $podglad = ['dodaj' => [], 'usun' => [], 'bez_zmian' => []];
+  foreach ($zm as $i => $e) {
+    $akcja = (string)($e['akcja'] ?? ''); $z = mcp_zamowienie($pdo, $e['zamowienie_id'] ?? 0); $o = mcp_osoba($pdo, $e['pracownik_id'] ?? 0);
+    if (!in_array($akcja, ['dodaj', 'usun'], true)) throw new McpBlad('Zmiana nr ' . ($i + 1) . ": nieznana akcja „{$akcja}” (dodaj albo usun).");
+    $jest->execute([$z['id'], $o['id']]); $ma = (bool)$jest->fetchColumn();
+    $opis = 'zam. #' . $z['id'] . ' ' . $z['klient'] . ' ← ' . $o['full_name'];
+    if (($akcja === 'dodaj') === $ma) { $podglad['bez_zmian'][] = $opis . ($ma ? ' (już przypisany)' : ' (nie był przypisany)'); continue; }
+    $plan[$akcja][$z['id'] . '|' . $o['id']] = ['order_id' => (int)$z['id'], 'user_id' => (int)$o['id']];
+    $podglad[$akcja][] = $opis;
+  }
+  if (!$plan['dodaj'] && !$plan['usun']) return ['wynik' => 'Nic do zmiany – wszystko jest już tak, jak w prośbie.', 'bez_zmian' => $podglad['bez_zmian']];
+  $plan = ['dodaj' => array_values($plan['dodaj']), 'usun' => array_values($plan['usun'])];
+  return mcp_zapisz_podglad($pdo, $user, 'przypisania', mb_substr(trim((string)($a['opis'] ?? '')) ?: 'Przypisania monterów', 0, 200), $plan, $podglad);
+}
+function mcp_zapisz_podglad(PDO $pdo, array $user, string $rodzaj, string $opis, array $plan, array $podglad): array {
+  $pdo->exec("DELETE FROM mcp_paczki WHERE stan='podglad' AND utworzono < NOW() - INTERVAL 1 DAY");
+  $kod = mcp_kod();
+  $pdo->prepare("INSERT INTO mcp_paczki(user_id,kod,rodzaj,opis,plan_json,stan,utworzono) VALUES(?,?,?,?,?,'podglad',NOW())")
+    ->execute([(int)$user['id'], $kod, $rodzaj, $opis, json_encode($plan, JSON_UNESCAPED_UNICODE)]);
+  $licz = array_map('count', array_filter($podglad, 'is_array'));
+  return ['PODGLAD' => 'Nic jeszcze nie zapisano. Pokaż użytkownikowi podsumowanie i zapytaj o zgodę; po „tak” wywołaj „zatwierdz” z tym kodem.',
+    'kod' => $kod, 'wazny_minut' => MCP_PODGLAD_MIN, 'opis' => $opis, 'liczba' => $licz, 'zmiany' => $podglad];
+}
+
+// ── zatwierdzenie, historia, cofanie ──
+function mcp_t_zatwierdz(PDO $pdo, array $user, array $a): array {
+  $kod = trim((string)($a['kod'] ?? ''));
+  $st = $pdo->prepare("SELECT * FROM mcp_paczki WHERE kod=? AND user_id=?");
+  $st->execute([$kod, (int)$user['id']]); $p = $st->fetch(PDO::FETCH_ASSOC);
+  if (!$p) throw new McpBlad('Nie ma takiego kodu podglądu.');
+  if ($p['stan'] !== 'podglad') throw new McpBlad('Ta paczka jest już zapisana (nr ' . $p['id'] . ').');
+  if (strtotime($p['utworzono']) < time() - MCP_PODGLAD_MIN * 60) throw new McpBlad('Kod wygasł (ważny 30 minut). Przygotuj podgląd jeszcze raz.');
+  $plan = json_decode($p['plan_json'], true); $uid = (int)$user['id'];
+  $pdo->beginTransaction();
+  try {
+    $przed = []; $po = [];
+    if ($p['rodzaj'] === 'grafik') {
+      $pob = $pdo->prepare('SELECT id, DATE_FORMAT(work_date,"%Y-%m-%d") work_date, user_id, order_id, work_mode, work_percent, note, created_by, created_at FROM work_schedule_entries WHERE id=? FOR UPDATE');
+      $sprawdz = function (array $stary) use ($pob) {   // czy wiersz nie zmienił się od podglądu
+        $pob->execute([(int)$stary['id']]); $t = $pob->fetch(PDO::FETCH_ASSOC);
+        if (!$t) throw new McpBlad('Wpis #' . $stary['id'] . ' został w międzyczasie usunięty w panelu. Przygotuj podgląd jeszcze raz.');
+        foreach (['work_date', 'user_id', 'order_id', 'work_mode', 'note'] as $k) if ((string)$t[$k] !== (string)$stary[$k]) throw new McpBlad('Wpis #' . $stary['id'] . ' zmienił się w panelu po podglądzie. Przygotuj podgląd jeszcze raz.');
+        if (abs((float)$t['work_percent'] - (float)$stary['work_percent']) > 0.001) throw new McpBlad('Wpis #' . $stary['id'] . ' zmienił się w panelu po podglądzie.');
+        return $t;
+      };
+      $del = $pdo->prepare('DELETE FROM work_schedule_entries WHERE id=?');
+      foreach ($plan['usun'] as $s) { $przed['usun'][] = $sprawdz($s); $del->execute([(int)$s['id']]); }
+      $upd = $pdo->prepare('UPDATE work_schedule_entries SET work_date=?, user_id=?, order_id=?, work_mode=?, work_percent=?, note=?, updated_by=?, updated_at=NOW() WHERE id=?');
+      foreach ($plan['zmien'] as $z) { $przed['zmien'][] = $sprawdz($z['przed']); $n = $z['po'];
+        $upd->execute([$n['work_date'], $n['user_id'], $n['order_id'], $n['work_mode'], $n['work_percent'], $n['note'], $uid, (int)$z['przed']['id']]); $po['zmien'][] = ['id' => (int)$z['przed']['id']] + $n; }
+      $ins = $pdo->prepare('INSERT INTO work_schedule_entries(work_date,user_id,order_id,work_mode,note,work_percent,created_by,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,NOW(),NOW())');
+      foreach ($plan['dodaj'] as $n) { $ins->execute([$n['work_date'], $n['user_id'], $n['order_id'], $n['work_mode'], $n['note'], $n['work_percent'], $uid, $uid]); $po['dodaj'][] = ['id' => (int)$pdo->lastInsertId()] + $n; }
+      // suma procentów po zapisie (ktoś mógł w międzyczasie dopisać coś w panelu)
+      $dni = []; foreach (array_merge($plan['dodaj'], array_column($plan['zmien'], 'po')) as $n) $dni[$n['user_id'] . '|' . $n['work_date']] = [$n['user_id'], $n['work_date']];
+      $sum = $pdo->prepare('SELECT COALESCE(SUM(work_percent),0) FROM work_schedule_entries WHERE user_id=? AND work_date=?');
+      foreach ($dni as [$u, $d]) { $sum->execute([$u, $d]); if ((float)$sum->fetchColumn() > 100.01) throw new McpBlad("Po zapisie pracownik #{$u} miałby {$d} ponad 100% dnia (ktoś zmienił grafik po podglądzie). Nic nie zapisano – przygotuj podgląd jeszcze raz."); }
+    } else {
+      $ins = $pdo->prepare('INSERT IGNORE INTO order_assignees(order_id,user_id) VALUES(?,?)');
+      $del = $pdo->prepare('DELETE FROM order_assignees WHERE order_id=? AND user_id=?');
+      foreach ($plan['dodaj'] as $x) { $ins->execute([$x['order_id'], $x['user_id']]); if ($ins->rowCount()) $po['dodaj'][] = $x; }
+      foreach ($plan['usun'] as $x) { $del->execute([$x['order_id'], $x['user_id']]); if ($del->rowCount()) $przed['usun'][] = $x; }
+    }
+    $pdo->prepare("UPDATE mcp_paczki SET stan='zapisana', zapisano=NOW(), przed_json=?, po_json=? WHERE id=?")
+      ->execute([json_encode($przed, JSON_UNESCAPED_UNICODE), json_encode($po, JSON_UNESCAPED_UNICODE), (int)$p['id']]);
+    $pdo->commit();
+  } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); throw $e; }
+  if ($p['rodzaj'] === 'przypisania') mcp_historia_zamowien($pdo, $user, $po['dodaj'] ?? [], $przed['usun'] ?? [], (int)$p['id']);
+  return ['ZAPISANO' => true, 'paczka' => (int)$p['id'], 'opis' => $p['opis'],
+    'liczba' => ['dodane' => count($po['dodaj'] ?? []), 'zmienione' => count($po['zmien'] ?? []), 'usuniete' => count($przed['usun'] ?? [])],
+    'cofanie' => 'W razie pomyłki: narzędzie „cofnij” z numerem paczki ' . $p['id'] . '.'];
+}
+function mcp_historia_zamowien(PDO $pdo, array $user, array $dodane, array $usuniete, int $paczka): void {
+  if (!function_exists('order_audit_log')) require_once __DIR__ . '/order_audit.php';
+  $me = ['id' => (int)$user['id'], 'full_name' => $user['full_name']];
+  foreach ($dodane as $x) order_audit_log($pdo, (int)$x['order_id'], 'order_update', 'Przypisano montera: ' . (mcp_osoby($pdo)[(int)$x['user_id']]['full_name'] ?? '') . ' (konektor Claude, paczka ' . $paczka . ')', ['mcp_paczka' => $paczka], $me);
+  foreach ($usuniete as $x) order_audit_log($pdo, (int)$x['order_id'], 'order_update', 'Usunięto montera: ' . (mcp_osoby($pdo)[(int)$x['user_id']]['full_name'] ?? '') . ' (konektor Claude, paczka ' . $paczka . ')', ['mcp_paczka' => $paczka], $me);
+}
+function mcp_t_historia(PDO $pdo, array $a): array {
+  $lim = max(1, min(100, (int)($a['limit'] ?? 20)));
+  $r = $pdo->query("SELECT p.id paczka, p.rodzaj, p.opis, p.stan, DATE_FORMAT(p.zapisano,'%Y-%m-%d %H:%i') zapisano, DATE_FORMAT(p.cofnieto,'%Y-%m-%d %H:%i') cofnieto, u.full_name kto
+    FROM mcp_paczki p LEFT JOIN users u ON u.id=p.user_id WHERE p.stan<>'podglad' ORDER BY p.id DESC LIMIT $lim")->fetchAll(PDO::FETCH_ASSOC);
+  return ['paczki' => $r];
+}
+function mcp_t_cofnij(PDO $pdo, array $user, array $a): array {
+  $st = $pdo->prepare("SELECT * FROM mcp_paczki WHERE id=?"); $st->execute([(int)($a['paczka'] ?? 0)]); $p = $st->fetch(PDO::FETCH_ASSOC);
+  if (!$p || $p['stan'] === 'podglad') throw new McpBlad('Nie ma zapisanej paczki o tym numerze.');
+  if ($p['stan'] === 'cofnieta') throw new McpBlad('Ta paczka jest już cofnięta.');
+  $przed = json_decode((string)$p['przed_json'], true) ?: []; $po = json_decode((string)$p['po_json'], true) ?: [];
+  $pominiete = []; $n = 0; $uid = (int)$user['id'];
+  $pdo->beginTransaction();
+  try {
+    if ($p['rodzaj'] === 'grafik') {
+      $pob = $pdo->prepare('SELECT id, DATE_FORMAT(work_date,"%Y-%m-%d") work_date, user_id, order_id, work_mode, work_percent, note FROM work_schedule_entries WHERE id=? FOR UPDATE');
+      $taki = function ($id, $wzor) use ($pob) { $pob->execute([(int)$id]); $t = $pob->fetch(PDO::FETCH_ASSOC); if (!$t) return null;
+        foreach (['work_date', 'user_id', 'order_id', 'work_mode', 'note'] as $k) if ((string)$t[$k] !== (string)$wzor[$k]) return false;
+        return abs((float)$t['work_percent'] - (float)$wzor['work_percent']) < 0.001 ? $t : false; };
+      $del = $pdo->prepare('DELETE FROM work_schedule_entries WHERE id=?');
+      foreach ($po['dodaj'] ?? [] as $w) { $t = $taki($w['id'], $w); if ($t) { $del->execute([(int)$w['id']]); $n++; } else $pominiete[] = 'dodany wpis #' . $w['id'] . ($t === null ? ' już usunięty' : ' zmieniony później w panelu – zostawiony'); }
+      $upd = $pdo->prepare('UPDATE work_schedule_entries SET work_date=?, user_id=?, order_id=?, work_mode=?, work_percent=?, note=?, updated_by=?, updated_at=NOW() WHERE id=?');
+      $stare = []; foreach ($przed['zmien'] ?? [] as $s) $stare[(int)$s['id']] = $s;
+      foreach ($po['zmien'] ?? [] as $w) { $s = $stare[(int)$w['id']] ?? null; if (!$s) continue; $t = $taki($w['id'], $w);
+        if ($t) { $upd->execute([$s['work_date'], $s['user_id'], $s['order_id'], $s['work_mode'], $s['work_percent'], $s['note'], $uid, (int)$w['id']]); $n++; }
+        else $pominiete[] = 'zmieniony wpis #' . $w['id'] . ' zmieniony później w panelu – zostawiony'; }
+      $ins = $pdo->prepare('INSERT INTO work_schedule_entries(id,work_date,user_id,order_id,work_mode,note,work_percent,created_by,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,NOW())');
+      foreach ($przed['usun'] ?? [] as $s) { try { $ins->execute([(int)$s['id'], $s['work_date'], $s['user_id'], $s['order_id'], $s['work_mode'], $s['note'], $s['work_percent'], $s['created_by'] ?? $uid, $uid, $s['created_at'] ?? date('Y-m-d H:i:s')]); $n++; }
+        catch (PDOException $e) { $pominiete[] = 'usunięty wpis #' . $s['id'] . ' – nie da się przywrócić (' . $e->getMessage() . ')'; } }
+    } else {
+      $del = $pdo->prepare('DELETE FROM order_assignees WHERE order_id=? AND user_id=?');
+      $ins = $pdo->prepare('INSERT IGNORE INTO order_assignees(order_id,user_id) VALUES(?,?)');
+      foreach ($po['dodaj'] ?? [] as $x) { $del->execute([$x['order_id'], $x['user_id']]); $n += $del->rowCount(); }
+      foreach ($przed['usun'] ?? [] as $x) { $ins->execute([$x['order_id'], $x['user_id']]); $n += $ins->rowCount(); }
+    }
+    $pdo->prepare("UPDATE mcp_paczki SET stan='cofnieta', cofnieto=NOW() WHERE id=?")->execute([(int)$p['id']]);
+    $pdo->commit();
+  } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); throw $e; }
+  if ($p['rodzaj'] === 'przypisania') mcp_historia_zamowien($pdo, $user, $przed['usun'] ?? [], $po['dodaj'] ?? [], (int)$p['id']);
+  return ['COFNIETO' => true, 'paczka' => (int)$p['id'], 'przywroconych_zmian' => $n, 'pominiete' => $pominiete];
+}

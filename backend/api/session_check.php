@@ -59,5 +59,7 @@ json_ok(['ok'=>true,'user'=>$u,'caps'=>[
   'can_view_finance'=> ($moduleCaps['payments'] && !$isExternalTechnologist && !$isWorkerRole) ? 1 : 0,
   'is_superadmin'=> $role===999 ? 1 : 0,
   'is_admin'=> in_array($role,[1,999],true) ? 1 : 0,
-  'modules'=>$moduleCaps
+  'modules'=>$moduleCaps,
+  // konektor Claude (MCP) – lista w .env MCP_UZYTKOWNICY
+  'mcp'=> (function() use ($u, $role){ require_once __DIR__ . '/../lib/mcp_grafik.php'; return mcp_moze(['id'=>(int)($u['uid'] ?? $u['id'] ?? 0),'role_id'=>$role,'is_active'=>1]) ? 1 : 0; })()
 ]]);

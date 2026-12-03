@@ -33,6 +33,7 @@
         <div class="tb2-rozw" id="tb2Ja">
           <div class="pw"><b id="tb2JaNazwa"></b><span id="tb2JaRola"></span></div><hr>
           <a href="orders.html" id="tb2Moje" hidden>${ik(IK.moje)}Moje zamówienia (rozpisuję)</a>
+          <a href="konektor.html" id="tb2Mcp" hidden>${ik('<path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0z"/><path d="M12 16v5"/>')}Konektor Claude</a>
           <button type="button" class="poz" id="topbarChangePassword">${ik(IK.lock)}Zmień hasło</button><hr>
           <button type="button" class="poz" id="logoutBtnTopbar" data-logout>${ik(IK.out)}Wyloguj</button>
         </div>`;
@@ -83,6 +84,7 @@
     const zamowienia = rid !== 3 && mod.orders_current !== 0;
     const nowe = document.getElementById('tb2Nowe'); if(nowe) nowe.hidden = !zamowienia || /zewn/.test(rola.toLowerCase());
     const moje = document.getElementById('tb2Moje'); if(moje && zamowienia && uid){ moje.href = 'orders.html?scheduler=' + uid; moje.hidden = false; }
+    const mcp = document.getElementById('tb2Mcp'); if(mcp && caps.mcp) mcp.hidden = false;
     const sz = document.getElementById('tb2Szukaj'), pusty = document.getElementById('tb2Pusty');
     if(sz && (SKLEP || zamowienia)){ sz.hidden = false; if(pusty) pusty.hidden = true; }
     dzwonek(caps);
