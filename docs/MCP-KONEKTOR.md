@@ -27,6 +27,11 @@ pokazuje go i zapisuje dopiero po Twoim „tak”. Każdą zapisaną paczkę zmi
    - pola „OAuth Client ID / Secret” (Ustawienia zaawansowane) **zostaw puste**.
 5. Kliknij **Dodaj (Add)**. Konektor pojawi się na liście.
 
+> **Plan Team (SMART MEBLE):** konektor organizacji dodaje właściciel (Kamil). Link dla Daniela Kamil tworzy sam w panelu:
+> „Konektor Claude” → lista „Link dla osoby” → **Daniel** → „Utwórz link…”, i wkleja go w Claude: inicjały → **Ustawienia organizacji
+> (Admin settings) → Konektory → Dodaj niestandardowy konektor**, uwierzytelnianie **„No sign in”**. Konektor włącza u siebie tylko Daniel –
+> każdy, kto go włączy, działa w panelu jako Daniel. Docelowo: logowanie OAuth (każdy swoim loginem do panelu).
+>
 > Konto Claude musi pozwalać na własne konektory (plan Pro, Max, Team lub Enterprise).
 > W planie **Team/Enterprise** konektor dodaje właściciel organizacji w *Ustawienia organizacji → Konektory*,
 > a potem każdy użytkownik klika przy nim **„Połącz”**. Wtedy każda osoba wkleja swój własny link – nie jeden wspólny.

@@ -29,6 +29,8 @@
         <h3 style="margin:0">Twój osobisty konektor Claude</h3>
         <p>Konektor pozwala zlecać Claude zmiany w grafiku pracy, liczenie przepracowanych dni i przypisywanie monterów do zamówień.
           Claude zawsze najpierw pokazuje podgląd i zapisuje dopiero po Twojej zgodzie. Każdą zapisaną paczkę zmian można cofnąć.</p>
+        <div id="knDlaWrap" style="display:none;margin:8px 0"><label for="knDla">Link dla osoby (Super Admin – np. do konektora organizacji Claude Team):</label>
+          <select class="input" id="knDla" style="max-width:320px"></select></div>
         <div class="kn-stan"><span class="kn-kropka" id="knKropka"></span><b id="knStan">Sprawdzam…</b></div>
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn" id="knNowy" type="button">Utwórz link do konektora</button>
@@ -62,9 +64,11 @@
 const $k = id => document.getElementById(id);
 const escK = v => String(v==null?'':v).replace(/[&<>"']/g, s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[s]));
 function bladK(e){ let m=String(e&&e.message||e); try{ const j=JSON.parse(m); m=j.details||j.error||m; }catch(_){} return m; }
+let dlaK = 0;
 async function stanK(){
   try{
-    const r = await apiGet('mcp_klucz.php');
+    const r = await apiGet('mcp_klucz.php' + (dlaK ? '?dla=' + dlaK : ''));
+    if((r.osoby||[]).length > 1){ const s=$k('knDla'); if(!s.options.length){ s.innerHTML = r.osoby.map(o=>'<option value="'+o.id+'">'+escK(o.imie)+'</option>').join(''); } s.value = String(r.dla); $k('knDlaWrap').style.display='block'; }
     $k('knKropka').classList.toggle('on', !!r.aktywny);
     $k('knStan').textContent = r.aktywny ? ('Konektor włączony – link utworzony ' + r.klucz.utworzono + (r.klucz.ostatnio ? ', ostatnio użyty ' + r.klucz.ostatnio : ', jeszcze nieużyty')) : 'Konektor wyłączony – utwórz link, żeby podłączyć Claude.';
     $k('knWylacz').style.display = r.aktywny ? '' : 'none';
@@ -75,18 +79,19 @@ async function stanK(){
 }
 $k('knNowy').onclick = async ()=>{
   $k('err').textContent='';
-  try{ const r = await apiPost('mcp_klucz.php', {akcja:'nowy'}); $k('knUrl').textContent = r.url; $k('knLink').style.display='block'; stanK(); }
+  try{ const r = await apiPost('mcp_klucz.php', {akcja:'nowy', dla: dlaK || undefined}); $k('knUrl').textContent = r.url; $k('knLink').style.display='block'; stanK(); }
   catch(e){ $k('err').textContent = 'Nie udało się utworzyć linku: ' + bladK(e); }
 };
 $k('knWylacz').onclick = async ()=>{
   if(!confirm('Wyłączyć konektor? Claude straci dostęp do panelu, dopóki nie utworzysz nowego linku.')) return;
-  try{ await apiPost('mcp_klucz.php', {akcja:'wylacz'}); $k('knLink').style.display='none'; stanK(); }catch(e){ $k('err').textContent = bladK(e); }
+  try{ await apiPost('mcp_klucz.php', {akcja:'wylacz', dla: dlaK || undefined}); $k('knLink').style.display='none'; stanK(); }catch(e){ $k('err').textContent = bladK(e); }
 };
 $k('knKopiuj').onclick = async ()=>{
   const t = $k('knUrl').textContent;
   try{ await navigator.clipboard.writeText(t); $k('knKopiuj').textContent='Skopiowano ✓'; }
   catch(_){ const r=document.createRange(); r.selectNodeContents($k('knUrl')); const s=getSelection(); s.removeAllRanges(); s.addRange(r); $k('knKopiuj').textContent='Zaznaczono – Ctrl+C'; }
 };
+$k('knDla').onchange = ()=>{ dlaK = Number($k('knDla').value); $k('knLink').style.display='none'; stanK(); };
 document.addEventListener('DOMContentLoaded', stanK);
 </script>
 </body></html>
