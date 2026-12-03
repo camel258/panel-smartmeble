@@ -655,6 +655,23 @@ function setErr(msg){ $('err').textContent = msg || ''; }
 function num(v){ const n = Number(String(v||'').replace(',','.')); return isFinite(n) ? n : 0; }
 
 function applyFieldCaps(caps){
+  // „Pomiar wykonany”: osobne uprawnienie, zapis od razu po kliknięciu (order_measure_done.php) – 2026-12-03
+  const md = $('f_measure_done');
+  if(md){
+    const mozna = !caps?.measure_done || !!caps.measure_done.edit;
+    md.disabled = !mozna;
+    md.title = mozna ? 'Zapisuje się od razu po zaznaczeniu' : 'Brak uprawnień do zmiany';
+    if(mozna && !md.dataset.podpiety){
+      md.dataset.podpiety = '1';
+      md.addEventListener('change', async ()=>{
+        const id = new URLSearchParams(location.search).get('id');
+        md.disabled = true;
+        try{ await apiPost('order_measure_done.php', {id:Number(id), done: md.checked ? 1 : 0}); md.title = 'Zapisano ' + new Date().toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'}); }
+        catch(e){ md.checked = !md.checked; alert('Nie zapisano „Pomiar wykonany”. Sprawdź uprawnienia albo odśwież stronę.'); }
+        md.disabled = false;
+      });
+    }
+  }
   const showSummary = !!(caps?.finance_summary?.view);
   const showComponents = !!(caps?.finance_components?.view);
   const showPayments = !!(caps?.finance_payments?.view);
@@ -1516,8 +1533,7 @@ async function applyMounterReadonly(){
         el.readOnly = true;
       }
     });
-    const measureDone = document.getElementById('f_measure_done');
-    if(measureDone) measureDone.disabled = true;
+    // „Pomiar wykonany” – monter może zaznaczać (osobne uprawnienie, zapis od razu – applyFieldCaps)
 
     const hideIds = [
       'btnShowMounterPicker','mounterPickerWrap',

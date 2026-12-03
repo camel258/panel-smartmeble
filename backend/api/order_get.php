@@ -72,6 +72,7 @@ try{
     'notes'                 => ['view'=>$view('notes')?1:0,'edit'=>$edit('notes')?1:0],
     'files'                 => ['view'=>$view('files')?1:0,'edit'=>$edit('files')?1:0],
     'corrections'           => ['view'=>$view('corrections')?1:0,'edit'=>$edit('corrections')?1:0],
+    'measure_done'          => ['view'=>1,'edit'=>$edit('measure_done')?1:0],
   ];
   json_ok(['item'=>$o,'field_caps'=>$fieldCaps]);
 }catch(Throwable $e){ json_err('server_error',500,['details'=>$e->getMessage()]); }

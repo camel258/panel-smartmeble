@@ -42,7 +42,7 @@ try{
     'client_phone'=>['client_phone'], 'client_email'=>['client_email'],
     'install_address'=>['client_address','install_street','install_no','install_postcode','install_zip','install_city'],
     'contract_date'=>['contract_date','contract_signer_id'], 'install_date'=>['install_date'], 'install_date_new'=>['install_date_new'],
-    'measure_due_date'=>['measure_due_date','measure_done'], 'notes'=>['client_notes'],
+    'measure_due_date'=>['measure_due_date'], 'measure_done'=>['measure_done'], 'notes'=>['client_notes'],
     'status_id'=>['status_id'], 'scheduler_id'=>['scheduler_id'], 'finance_summary'=>['total_amount'],
   ];
   foreach($lockedCols as $code=>$cols){
