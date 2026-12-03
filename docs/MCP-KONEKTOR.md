@@ -9,32 +9,23 @@ pokazuje go i zapisuje dopiero po Twoim „tak”. Każdą zapisaną paczkę zmi
 
 ---
 
-## 1. Instrukcja dla Daniela (i każdego, kto dostanie dostęp)
+## 1. Instrukcja – plan Claude Team (SMART MEBLE, od 2026-12-03: logowanie OAuth)
 
-### Krok 1 – utwórz swój link (raz)
-1. Zaloguj się do panelu https://panel.smartmeble.pl.
-2. Kliknij swoje **nazwisko w prawym górnym rogu → „Konektor Claude”**.
-3. Kliknij **„Utwórz link do konektora”** i **„Kopiuj link”**.
-   Link jest pokazywany tylko raz. Traktuj go jak hasło – nie wysyłaj mailem, nikomu nie pokazuj.
+### Krok 1 – Kamil (właściciel organizacji Claude) dodaje konektor (raz)
+1. Claude → inicjały (lewy dolny róg) → **Ustawienia organizacji (Admin settings) → Konektory (Connectors) → „+ Add” → „Add custom connector”**.
+2. **Server URL:** `https://panel.smartmeble.pl/backend/api/mcp.php` – **bez żadnego klucza**.
+3. **Continue**. Jeśli Claude pyta o logowanie – zostaw logowanie włączone (OAuth / „Sign in”), pól Client ID / Secret nie wypełniaj
+   (Claude zarejestruje się sam). Nazwa: **Panel Smart Meble**. Zapisz.
 
-### Krok 2 – dodaj konektor w Claude (raz)
-1. Wejdź na https://claude.ai (lub otwórz aplikację Claude na komputerze) i zaloguj się.
-2. Kliknij swoje inicjały (lewy dolny róg) → **Ustawienia (Settings) → Konektory (Connectors)**.
-3. Na dole listy kliknij **„Dodaj niestandardowy konektor” (Add custom connector)**.
-4. Wpisz:
-   - **Nazwa:** `Panel Smart Meble`
-   - **Adres URL:** wklej skopiowany link (zaczyna się od `https://panel.smartmeble.pl/backend/api/mcp.php?klucz=`)
-   - pola „OAuth Client ID / Secret” (Ustawienia zaawansowane) **zostaw puste**.
-5. Kliknij **Dodaj (Add)**. Konektor pojawi się na liście.
+### Krok 2 – każda osoba z dostępem (Daniel, Kamil) łączy się swoim kontem (raz)
+1. Claude → Ustawienia → **Konektory** → przy „Panel Smart Meble” kliknij **„Połącz” (Connect)**.
+2. Otworzy się strona logowania panelu SMART MEBLE – wpisz **swój e-mail i hasło do panelu** → „Zaloguj i zezwól”.
+3. Gotowe – Claude działa w panelu jako Ty. Inne osoby z organizacji też mogą kliknąć „Połącz”, ale bez dostępu
+   (lista MCP_UZYTKOWNICY w panelu) logowanie ich nie wpuści.
+4. Połączenie odnawia się samo; po 30 dniach bez używania albo po zmianie dostępu trzeba kliknąć „Połącz” jeszcze raz.
 
-> **Plan Team (SMART MEBLE):** konektor organizacji dodaje właściciel (Kamil). Link dla Daniela Kamil tworzy sam w panelu:
-> „Konektor Claude” → lista „Link dla osoby” → **Daniel** → „Utwórz link…”, i wkleja go w Claude: inicjały → **Ustawienia organizacji
-> (Admin settings) → Konektory → Dodaj niestandardowy konektor**, uwierzytelnianie **„No sign in”**. Konektor włącza u siebie tylko Daniel –
-> każdy, kto go włączy, działa w panelu jako Daniel. Docelowo: logowanie OAuth (każdy swoim loginem do panelu).
->
-> Konto Claude musi pozwalać na własne konektory (plan Pro, Max, Team lub Enterprise).
-> W planie **Team/Enterprise** konektor dodaje właściciel organizacji w *Ustawienia organizacji → Konektory*,
-> a potem każdy użytkownik klika przy nim **„Połącz”**. Wtedy każda osoba wkleja swój własny link – nie jeden wspólny.
+> Zapasowo (np. konto Claude Pro poza organizacją): osobisty link z panelu – menu pod nazwiskiem → „Konektor Claude” →
+> „Utwórz link do konektora”, w Claude jako adres konektora z logowaniem „No sign in”. Link = hasło, nikomu go nie pokazuj.
 
 ### Krok 3 – podłącz konektor do projektu „Grafik” (zalecane)
 1. W Claude kliknij **Projekty → Nowy projekt**, nazwa np. **„Grafik SMART MEBLE”**.
@@ -98,7 +89,12 @@ Rodzaje wpisów grafiku: `montaz` (install), `warsztat` (workshop) – wymagają
 
 ## 3. Dla administratora (Kamil / technicznie)
 
-- **Adres:** `https://panel.smartmeble.pl/backend/api/mcp.php?klucz=…` – protokół MCP „Streamable HTTP” (JSON-RPC 2.0, odpowiedzi JSON,
+- **Logowanie OAuth 2.1** (od 2026-12-03): `/.well-known/oauth-protected-resource` i `/.well-known/oauth-authorization-server`
+  (vhost nginx panelu → `backend/api/oauth_meta.php`, kopia vhosta `/root/panel.smartmeble.pl.nginx_2026-12-03_1046`),
+  rejestracja klienta `oauth_register.php` (tylko adresy powrotu claude.ai / claude.com / localhost), logowanie `oauth_authorize.php`
+  (login i hasło panelu, PKCE S256, 10 błędnych prób / 15 min z IP), tokeny `oauth_token.php` (dostęp 1 h, odświeżanie 30 dni z rotacją).
+  Tabele `oauth_klienci`, `oauth_kody`, `oauth_tokeny`, `oauth_proby`. Odcięcie osoby: usuń jej id z `MCP_UZYTKOWNICY` – kolejne odświeżenie tokenu zostanie odrzucone.
+- **Adres (zapasowo z kluczem):** `https://panel.smartmeble.pl/backend/api/mcp.php?klucz=…` – protokół MCP „Streamable HTTP” (JSON-RPC 2.0, odpowiedzi JSON,
   wersje 2025-06-18 / 2025-03-26 / 2024-11-05). Klucz w adresie albo nagłówek `Authorization: Bearer`.
   Bez nowej subdomeny, usługi i zmian nginx – zwykły plik PHP panelu (pula PHP-FPM `panel`).
 - **Kto ma dostęp:** `.env` → `MCP_UZYTKOWNICY=1,2` (id użytkowników; domyślnie Kamil=1, Daniel=2) i tylko role Administrator/Super Admin.

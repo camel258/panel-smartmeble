@@ -5,6 +5,7 @@
 // Dokumentacja: docs/MCP-KONEKTOR.md
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../lib/mcp_grafik.php';
+require_once __DIR__ . '/../lib/mcp_oauth.php';
 header('Cache-Control: no-store');
 
 function mcp_json($dane, int $kod = 200): void {
@@ -19,17 +20,30 @@ $metodaHttp = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 if ($metodaHttp === 'OPTIONS') { http_response_code(204); exit; }
 if ($metodaHttp !== 'POST') { header('Allow: POST'); mcp_json(['error' => 'Konektor MCP panelu Smart Meble – używaj metody POST (JSON-RPC).'], 405); }
 
-// ── klucz ──
-$klucz = (string)($_GET['klucz'] ?? '');
-if ($klucz === '' && preg_match('/^Bearer\s+(\S+)$/i', (string)($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? ''), $m)) $klucz = $m[1];
-if (!preg_match('/^[A-Za-z0-9_-]{40,80}$/', $klucz)) mcp_json(['error' => 'Brak albo zły klucz konektora.'], 401);
+// ── dostęp: token z logowania OAuth (Authorization: Bearer) albo osobisty klucz w adresie (?klucz=) ──
+function mcp_odmowa(string $tekst): void {
+  header('WWW-Authenticate: Bearer resource_metadata="' . oauth_baza() . '/.well-known/oauth-protected-resource"');
+  mcp_json(['error' => $tekst], 401);
+}
 $pdo = db(); $pdo->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 mcp_schemat($pdo);
-$st = $pdo->prepare('SELECT t.id token_id, u.id, u.full_name, u.role_id, u.is_active FROM mcp_tokeny t JOIN users u ON u.id=t.user_id WHERE t.token_hash=? AND t.aktywny=1');
-$st->execute([hash('sha256', $klucz)]);
-$user = $st->fetch(PDO::FETCH_ASSOC);
-if (!$user || !mcp_moze($user)) mcp_json(['error' => 'Klucz nieważny albo konto nie ma dostępu do konektora.'], 401);
-$pdo->prepare('UPDATE mcp_tokeny SET ostatnio=NOW() WHERE id=?')->execute([(int)$user['token_id']]);
+$bearer = preg_match('/^Bearer\s+(\S+)$/i', (string)($_SERVER['HTTP_AUTHORIZATION'] ?? $_SERVER['REDIRECT_HTTP_AUTHORIZATION'] ?? ''), $m) ? $m[1] : '';
+$klucz = (string)($_GET['klucz'] ?? '');
+$user = null;
+if ($bearer !== '') {
+  $user = oauth_uzytkownik_z_tokenu($pdo, $bearer);
+  if (!$user && $klucz === '') $klucz = $bearer;   // stary sposób: osobisty klucz w nagłówku
+  if ($user) $user['token_id'] = 1000000 + (int)$user['oauth_id'];
+}
+if (!$user && $klucz !== '') {
+  if (!preg_match('/^[A-Za-z0-9_-]{40,80}$/', $klucz)) mcp_odmowa('Zły klucz konektora.');
+  $st = $pdo->prepare('SELECT t.id token_id, u.id, u.full_name, u.role_id, u.is_active FROM mcp_tokeny t JOIN users u ON u.id=t.user_id WHERE t.token_hash=? AND t.aktywny=1');
+  $st->execute([hash('sha256', $klucz)]);
+  $user = $st->fetch(PDO::FETCH_ASSOC) ?: null;
+  if ($user) $pdo->prepare('UPDATE mcp_tokeny SET ostatnio=NOW() WHERE id=?')->execute([(int)$user['token_id']]);
+}
+if (!$user) mcp_odmowa('Zaloguj się do konektora (login i hasło do panelu SMART MEBLE).');
+if (!mcp_moze($user)) mcp_json(['error' => 'To konto nie ma dostępu do konektora Claude.'], 403);
 // limit: 240 wywołań narzędzi na minutę na klucz
 $st = $pdo->prepare('SELECT COUNT(*) FROM mcp_log WHERE token_id=? AND czas > NOW() - INTERVAL 1 MINUTE');
 $st->execute([(int)$user['token_id']]);
