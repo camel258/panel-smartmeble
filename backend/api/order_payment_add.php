@@ -55,4 +55,8 @@ $pdo=db(); $pdo->setAttribute(PDO::ATTR_ERRMODE,PDO::ERRMODE_EXCEPTION); $body=r
 $orderId=(int)($body['order_id'] ?? $body['id'] ?? 0); $payDate=trim((string)($body['paid_at'] ?? $body['pay_date'] ?? $body['date'] ?? '')); $amount=$body['amount'] ?? null; $desc=trim((string)($body['description'] ?? 'Wpłata'));
 if($orderId<=0 || $payDate==='' || !is_numeric($amount)) json_err('bad_request',400);
 acc_require_field($pdo,$me,'finance_payments','edit'); acc_require_order($pdo,$me,$orderId);
-try{ ensure_order_payments_schema($pdo); $pdo->prepare("INSERT INTO order_payments(order_id,pay_date,amount,description) VALUES(?,?,?,?)")->execute([$orderId,$payDate,dec_or_zero($amount),$desc]); json_ok(['ok'=>true]); }catch(Throwable $e){ json_err('save_failed',500,['details'=>$e->getMessage()]); }
+// kto dodał wpłatę – do kolumny „Dodał” w karcie zamówienia i do historii (2026-12-07)
+$kto = trim((string)($me['name'] ?? $me['full_name'] ?? ''));
+if($kto === '' && $uid > 0){ try{ $q=$pdo->prepare('SELECT full_name FROM users WHERE id=?'); $q->execute([$uid]); $kto=(string)$q->fetchColumn(); }catch(Throwable $e){} }
+try{ ensure_order_payments_schema($pdo); $pdo->prepare("INSERT INTO order_payments(order_id,pay_date,amount,description,created_by,created_by_name) VALUES(?,?,?,?,?,?)")->execute([$orderId,$payDate,dec_or_zero($amount),$desc,$uid>0?$uid:null,$kto!==''?$kto:null]);
+  try{ order_audit_log($pdo,$orderId,'payment_add','Dodano wpłatę '.number_format((float)$amount,2,',',' ').' zł ('.$payDate.($desc!==''?', '.$desc:'').')',['amount'=>(float)$amount,'pay_date'=>$payDate,'description'=>$desc],$me); }catch(Throwable $e){} json_ok(['ok'=>true]); }catch(Throwable $e){ json_err('save_failed',500,['details'=>$e->getMessage()]); }
