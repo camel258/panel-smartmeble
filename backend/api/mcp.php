@@ -66,9 +66,9 @@ foreach ($paczka as $msg) {
         'protocolVersion' => in_array($chce, $wersje, true) ? $chce : $wersje[0],
         'capabilities' => ['tools' => ['listChanged' => false]],
         'serverInfo' => ['name' => 'panel-smartmeble', 'title' => 'Panel SMART MEBLE – grafik', 'version' => '1.0.0'],
-        'instructions' => "Panel zamówień SMART MEBLE (stolarnia). Narzędzia do grafiku pracy, liczenia przepracowanych dni i przypisań monterów do zamówień. "
+        'instructions' => "Panel zamówień SMART MEBLE (stolarnia). Narzędzia: grafik pracy, przepracowane dni, przypisania monterów, karta zamówienia, zmiana pól i statusu zamówień, uwagi, wpłaty, zakończenie zamówień. "
           . "Zalogowany: {$user['full_name']}. Zasady: (1) najpierw ustal id pracowników („pracownicy”) i zamówień („zamowienia_szukaj”) – nie zgaduj; "
-          . "(2) zmiany przygotowuj narzędziami grafik_zmien / przypisania_zmien – to tylko PODGLĄD; pokaż użytkownikowi podsumowanie i zapisuj narzędziem „zatwierdz” wyłącznie po jego wyraźnej zgodzie; "
+          . "(2) każda zmiana (grafik_zmien, przypisania_zmien, zamowienia_zmien, uwagi_dodaj, wplaty_dodaj, zamowienia_zakoncz) to tylko PODGLĄD; pokaż użytkownikowi podsumowanie i zapisuj narzędziem „zatwierdz” wyłącznie po jego wyraźnej zgodzie; "
           . "(3) przy niejasnościach (nazwisko pasuje do kilku osób lub zamówień, brak zamówienia w panelu) zapytaj użytkownika zamiast wybierać; "
           . "(4) duże paczki (np. cały miesiąc) dziel najwyżej po 600 zmian; (5) po zapisie podaj numer paczki – „cofnij” przywraca stan sprzed niej.",
       ]];

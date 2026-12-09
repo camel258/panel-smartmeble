@@ -74,12 +74,19 @@ Narzędzia zapisu („zatwierdz”, „cofnij”) zostaw z pytaniem.
 | `przypisania` | odczyt | monterzy przypisani do zamówienia |
 | `grafik_zmien` | podgląd | dodaj / ustaw cały dzień / zmień / usuń wpisy grafiku (do 600 w paczce) – zwraca kod |
 | `przypisania_zmien` | podgląd | dodaj / usuń montera w zamówieniu – zwraca kod |
+| `statusy` | odczyt | lista statusów zamówień |
+| `zamowienie` | odczyt | pełna karta zamówienia (kontakt, adres, daty, status, monterzy, wartość i wpłaty – wg uprawnień, uwagi, historia) |
+| `zamowienia_zmien` | podgląd | zmiana pól i statusu zamówień (status, przedmiot, uwagi, daty, pomiar wykonany, osoba rozpisująca, dane klienta, adres) |
+| `uwagi_dodaj` | podgląd | uwagi wewnętrzne do zamówień (autor = zalogowana osoba) |
+| `wplaty_dodaj` | podgląd | wpłaty do zamówień (data, kwota, opis; „Dodał” = zalogowana osoba) |
+| `zamowienia_zakoncz` | podgląd | przeniesienie do zakończonych z miesiącem rozliczenia |
 | `zatwierdz` | zapis | zapisuje paczkę po kodzie z podglądu (kod ważny 30 min, jednorazowy) |
 | `historia` | odczyt | ostatnie paczki zmian |
 | `cofnij` | zapis | przywraca stan sprzed paczki; wiersze zmienione później w panelu pomija i wypisuje |
 
-**Konektor NIE udostępnia:** statusów zamówień, kasowania zamówień, finansów (kwoty, wpłaty, składniki), danych
-kontaktowych klientów, użytkowników i haseł, uprawnień, zakładek sklepów FRONTYPAX/ZBUDUJMEBEL, wycen i plików.
+**Od 2026-12-09** konektor może przy zamówieniach to, co osoba na swoim koncie (uprawnienia z panelu), z podglądem i cofaniem.
+**Konektor NIE udostępnia:** kasowania zamówień, zmiany wartości/składników zamówienia, użytkowników i haseł, uprawnień,
+zakładek sklepów FRONTYPAX/ZBUDUJMEBEL (ich statusy wysyłają maile klientom), wycen i plików.
 
 Rodzaje wpisów grafiku: `montaz` (install), `warsztat` (workshop) – wymagają zamówienia; `urlop` (leave), `wolne` (day_off),
 `l4` (sick), `inne` (custom) – bez zamówienia, z notatką. Suma procentów osoby w dniu ≤ 100%.

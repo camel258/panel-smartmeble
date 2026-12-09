@@ -18,7 +18,7 @@ function mcp_schemat(PDO $pdo): void {
     aktywny TINYINT(1) NOT NULL DEFAULT 1, utworzono DATETIME NOT NULL, ostatnio DATETIME NULL, KEY (user_id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
   $pdo->exec("CREATE TABLE IF NOT EXISTS mcp_paczki (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, user_id INT UNSIGNED NOT NULL, kod CHAR(10) NOT NULL UNIQUE,
-    rodzaj ENUM('grafik','przypisania') NOT NULL, opis VARCHAR(255) NOT NULL, plan_json LONGTEXT NOT NULL,
+    rodzaj VARCHAR(20) NOT NULL, opis VARCHAR(255) NOT NULL, plan_json LONGTEXT NOT NULL,
     przed_json LONGTEXT NULL, po_json LONGTEXT NULL, stan ENUM('podglad','zapisana','cofnieta') NOT NULL DEFAULT 'podglad',
     utworzono DATETIME NOT NULL, zapisano DATETIME NULL, cofnieto DATETIME NULL, KEY (user_id), KEY (stan)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
   $pdo->exec("CREATE TABLE IF NOT EXISTS mcp_log (
@@ -107,6 +107,17 @@ function mcp_narzedzia(): array {
       'inputSchema' => ['type' => 'object', 'properties' => ['opis' => ['type' => 'string', 'description' => 'Krótki opis paczki, np. „grafik grudzień 2026 z pliku Daniela”'], 'zmiany' => ['type' => 'array', 'items' => ['type' => 'object']]], 'required' => ['zmiany']]],
     ['name' => 'przypisania_zmien', 'description' => "PODGLĄD zmian przypisań monterów do zamówień – niczego nie zapisuje; zapis narzędziem „zatwierdz”. Zmiany: [{akcja:'dodaj'|'usun', zamowienie_id, pracownik_id}].",
       'inputSchema' => ['type' => 'object', 'properties' => ['opis' => ['type' => 'string'], 'zmiany' => ['type' => 'array', 'items' => ['type' => 'object']]], 'required' => ['zmiany']]],
+    ['name' => 'statusy', 'description' => 'Lista statusów zamówień w panelu (id i nazwa).', 'inputSchema' => ['type' => 'object', 'properties' => new stdClass()], 'annotations' => ['readOnlyHint' => true]],
+    ['name' => 'zamowienie', 'description' => 'Pełna karta zamówienia: klient i kontakt, adres, przedmiot, uwagi, status, daty, osoba rozpisująca, monterzy, wartość i wpłaty (jeśli konto ma dostęp do finansów), uwagi wewnętrzne i ostatnie zmiany.',
+      'inputSchema' => ['type' => 'object', 'properties' => ['zamowienie_id' => ['type' => 'integer']], 'required' => ['zamowienie_id']], 'annotations' => ['readOnlyHint' => true]],
+    ['name' => 'zamowienia_zmien', 'description' => "PODGLĄD zmian w zamówieniach (zapis narzędziem „zatwierdz”). zmiany: [{zamowienie_id, pola:{...}}]. Pola: status (nazwa lub id z „statusy”), przedmiot, uwagi_klienta, data_umowy, data_montazu, nowa_data_montazu, termin_pomiaru (RRRR-MM-DD, null = wyczyść), pomiar_wykonany (true/false), osoba_rozpisujaca_id, imie, nazwisko, telefon, email, ulica, nr, kod_pocztowy, miasto. Statusy panelu nie wysyłają maili do klientów (osoba rozpisująca dostaje powiadomienie).",
+      'inputSchema' => ['type' => 'object', 'properties' => ['opis' => ['type' => 'string'], 'zmiany' => ['type' => 'array', 'items' => ['type' => 'object']]], 'required' => ['zmiany']]],
+    ['name' => 'uwagi_dodaj', 'description' => 'PODGLĄD dodania uwag (komentarzy wewnętrznych) do zamówień; zapis narzędziem „zatwierdz”. uwagi: [{zamowienie_id, tekst}]. Autorem będzie zalogowana osoba.',
+      'inputSchema' => ['type' => 'object', 'properties' => ['opis' => ['type' => 'string'], 'uwagi' => ['type' => 'array', 'items' => ['type' => 'object']]], 'required' => ['uwagi']]],
+    ['name' => 'wplaty_dodaj', 'description' => 'PODGLĄD dodania wpłat do zamówień; zapis narzędziem „zatwierdz”. wplaty: [{zamowienie_id, data (RRRR-MM-DD), kwota (zł), opis}].',
+      'inputSchema' => ['type' => 'object', 'properties' => ['opis' => ['type' => 'string'], 'wplaty' => ['type' => 'array', 'items' => ['type' => 'object']]], 'required' => ['wplaty']]],
+    ['name' => 'zamowienia_zakoncz', 'description' => 'PODGLĄD zakończenia zamówień (przeniesienie do „zakończonych” z miesiącem rozliczenia); zapis narzędziem „zatwierdz”. zamowienia: [{zamowienie_id, rok?, miesiac?}] – bez roku/miesiąca: bieżący.',
+      'inputSchema' => ['type' => 'object', 'properties' => ['opis' => ['type' => 'string'], 'zamowienia' => ['type' => 'array', 'items' => ['type' => 'object']]], 'required' => ['zamowienia']]],
     ['name' => 'zatwierdz', 'description' => 'Zapisuje w panelu paczkę zmian przygotowaną przez grafik_zmien albo przypisania_zmien. Używaj TYLKO po wyraźnej zgodzie użytkownika na pokazany podgląd. Kod jest ważny 30 minut i działa raz.',
       'inputSchema' => ['type' => 'object', 'properties' => ['kod' => ['type' => 'string']], 'required' => ['kod']],
       'annotations' => ['destructiveHint' => true]],
@@ -128,6 +139,12 @@ function mcp_wywolaj(PDO $pdo, array $user, string $nazwa, array $a): array {
     case 'przypisania': return mcp_t_przypisania($pdo, $a);
     case 'grafik_zmien': return mcp_t_grafik_zmien($pdo, $user, $a);
     case 'przypisania_zmien': return mcp_t_przypisania_zmien($pdo, $user, $a);
+    case 'statusy': return mcp_t_statusy($pdo);
+    case 'zamowienie': return mcp_t_zamowienie($pdo, $user, $a);
+    case 'zamowienia_zmien': return mcp_t_zamowienia_zmien($pdo, $user, $a);
+    case 'uwagi_dodaj': return mcp_t_uwagi_dodaj($pdo, $user, $a);
+    case 'wplaty_dodaj': return mcp_t_wplaty_dodaj($pdo, $user, $a);
+    case 'zamowienia_zakoncz': return mcp_t_zamowienia_zakoncz($pdo, $user, $a);
     case 'zatwierdz': return mcp_t_zatwierdz($pdo, $user, $a);
     case 'historia': return mcp_t_historia($pdo, $a);
     case 'cofnij': return mcp_t_cofnij($pdo, $user, $a);
@@ -352,6 +369,8 @@ function mcp_t_zatwierdz(PDO $pdo, array $user, array $a): array {
       $dni = []; foreach (array_merge($plan['dodaj'], array_column($plan['zmien'], 'po')) as $n) $dni[$n['user_id'] . '|' . $n['work_date']] = [$n['user_id'], $n['work_date']];
       $sum = $pdo->prepare('SELECT COALESCE(SUM(work_percent),0) FROM work_schedule_entries WHERE user_id=? AND work_date=?');
       foreach ($dni as [$u, $d]) { $sum->execute([$u, $d]); if ((float)$sum->fetchColumn() > 100.01) throw new McpBlad("Po zapisie pracownik #{$u} miałby {$d} ponad 100% dnia (ktoś zmienił grafik po podglądzie). Nic nie zapisano – przygotuj podgląd jeszcze raz."); }
+    } elseif ($p['rodzaj'] !== 'przypisania') {
+      [$przed, $po, $logZam, $liczZam] = mcp_zatwierdz_zam($pdo, $user, $p, $plan);
     } else {
       $ins = $pdo->prepare('INSERT IGNORE INTO order_assignees(order_id,user_id) VALUES(?,?)');
       $del = $pdo->prepare('DELETE FROM order_assignees WHERE order_id=? AND user_id=?');
@@ -363,6 +382,8 @@ function mcp_t_zatwierdz(PDO $pdo, array $user, array $a): array {
     $pdo->commit();
   } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); throw $e; }
   if ($p['rodzaj'] === 'przypisania') mcp_historia_zamowien($pdo, $user, $po['dodaj'] ?? [], $przed['usun'] ?? [], (int)$p['id']);
+  if (isset($logZam)) { mcp_zapisz_log_zam($pdo, $user, $logZam);
+    return ['ZAPISANO' => true, 'paczka' => (int)$p['id'], 'opis' => $p['opis'], 'liczba' => $liczZam, 'cofanie' => 'W razie pomyłki: narzędzie „cofnij” z numerem paczki ' . $p['id'] . '.']; }
   return ['ZAPISANO' => true, 'paczka' => (int)$p['id'], 'opis' => $p['opis'],
     'liczba' => ['dodane' => count($po['dodaj'] ?? []), 'zmienione' => count($po['zmien'] ?? []), 'usuniete' => count($przed['usun'] ?? [])],
     'cofanie' => 'W razie pomyłki: narzędzie „cofnij” z numerem paczki ' . $p['id'] . '.'];
@@ -402,6 +423,8 @@ function mcp_t_cofnij(PDO $pdo, array $user, array $a): array {
       $ins = $pdo->prepare('INSERT INTO work_schedule_entries(id,work_date,user_id,order_id,work_mode,note,work_percent,created_by,updated_by,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,NOW())');
       foreach ($przed['usun'] ?? [] as $s) { try { $ins->execute([(int)$s['id'], $s['work_date'], $s['user_id'], $s['order_id'], $s['work_mode'], $s['note'], $s['work_percent'], $s['created_by'] ?? $uid, $uid, $s['created_at'] ?? date('Y-m-d H:i:s')]); $n++; }
         catch (PDOException $e) { $pominiete[] = 'usunięty wpis #' . $s['id'] . ' – nie da się przywrócić (' . $e->getMessage() . ')'; } }
+    } elseif ($p['rodzaj'] !== 'przypisania') {
+      [$n, $pominiete, $logZam] = mcp_cofnij_zam($pdo, $user, $p, $przed, $po);
     } else {
       $del = $pdo->prepare('DELETE FROM order_assignees WHERE order_id=? AND user_id=?');
       $ins = $pdo->prepare('INSERT IGNORE INTO order_assignees(order_id,user_id) VALUES(?,?)');
@@ -412,5 +435,8 @@ function mcp_t_cofnij(PDO $pdo, array $user, array $a): array {
     $pdo->commit();
   } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); throw $e; }
   if ($p['rodzaj'] === 'przypisania') mcp_historia_zamowien($pdo, $user, $przed['usun'] ?? [], $po['dodaj'] ?? [], (int)$p['id']);
+  if (isset($logZam)) mcp_zapisz_log_zam($pdo, $user, $logZam);
   return ['COFNIETO' => true, 'paczka' => (int)$p['id'], 'przywroconych_zmian' => $n, 'pominiete' => $pominiete];
 }
+
+require_once __DIR__ . '/mcp_zamowienia.php';
