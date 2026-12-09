@@ -70,7 +70,8 @@ async function loadList(){
     const r = await apiGet(api('list', par));
     STATUSY = r.statusy || {}; ETAPY = r.etapy_def || ETAPY;
     const c = r.liczniki || {}, wszystkie = Object.keys(c).filter(s=>s!=='trash').reduce((a,s)=>a+c[s],0);
-    const zak = KOLEJNOSC.filter(s=>STATUSY[s] && (c[s]||s==='processing')).map(s=>[s,STATUSY[s],c[s]||0])
+    const zak = KOLEJNOSC.filter(s=>STATUSY[s] && (c[s]||['processing','on-hold','completed'].includes(s)))   // główne zakładki zawsze widoczne, także z 0 (2026-12-09)
+      .map(s=>[s,STATUSY[s],c[s]||0])
       .concat(Object.keys(c).filter(s=>!KOLEJNOSC.includes(s) && s!=='trash').map(s=>[s,STATUSY[s]||s,c[s]]))
       .concat([['all','Wszystkie',wszystkie],['trash','Kosz',c.trash||0]]);
     $('tabs').innerHTML = zak.map(t=>'<button class="fx-tab'+(cur===t[0]?' on':'')+'" data-t="'+esc(t[0])+'">'+esc(t[1])+'<b>'+t[2]+'</b></button>').join('');
