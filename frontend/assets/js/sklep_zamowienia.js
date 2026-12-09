@@ -18,6 +18,41 @@ function produkcja(r){
   const grupy = (r.grupy && r.grupy.length) ? r.grupy : [Object.keys(ETAPY)[0] || 'plyta'];
   return grupy.map(g=>'<div class="fx-etapy"><span class="g">'+esc(SKROT[g]||g)+'</span>'+ikony(g, (r.etapy||{})[g])+'</div>').join('');
 }
+// ── terminy wysyłki (2026-12-09, decyzja Kamila): wysyłka najpóźniej X dni roboczych od dnia zamówienia,
+// pakowanie i zamówienie kuriera 3 dni robocze wcześniej. Dni robocze = bez sobót, niedziel i świąt w Polsce.
+const TERMINY = {frontypax:{wysylka:14, wczesniej:3}, zbudujmebel:{wysylka:21, wczesniej:3}};
+const ZAKONCZONE_ST = ['completed','cancelled','refunded','failed','trash','checkout-draft'];
+const _swieta = {};
+function swieta(rok){
+  if (_swieta[rok]) return _swieta[rok];
+  // Wielkanoc (algorytm Meeusa/Jonesa/Butchera)
+  const a=rok%19, b=Math.floor(rok/100), c=rok%100, d=Math.floor(b/4), e=b%4, f=Math.floor((b+8)/25), g=Math.floor((b-f+1)/3),
+        h=(19*a+b-d-g+15)%30, i=Math.floor(c/4), k=c%4, l=(32+2*e+2*i-h-k)%7, m=Math.floor((a+11*h+22*l)/451),
+        mies=Math.floor((h+l-7*m+114)/31), dz=((h+l-7*m+114)%31)+1;
+  const wlk = new Date(rok, mies-1, dz), plus = n => { const x = new Date(wlk); x.setDate(x.getDate()+n); return x; };
+  const kl = x => x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0');
+  const zb = new Set(['01-01','01-06','05-01','05-03','08-15','11-01','11-11','12-24','12-25','12-26'].map(x=>rok+'-'+x));
+  [plus(1), plus(60)].forEach(x=>zb.add(kl(x)));   // Poniedziałek Wielkanocny, Boże Ciało
+  return _swieta[rok] = zb;
+}
+function roboczy(x){ const dzien = x.getDay(); if (dzien===0 || dzien===6) return false; const kl = x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0'); return !swieta(x.getFullYear()).has(kl); }
+function przesunRobocze(x, n){ const d = new Date(x); const krok = n < 0 ? -1 : 1; let ile = Math.abs(n); while (ile > 0){ d.setDate(d.getDate()+krok); if (roboczy(d)) ile--; } return d; }
+function terminy(dataZam){
+  const t = TERMINY[SKLEP]; if (!t || !dataZam) return null;
+  const m = String(dataZam).match(/^(\d{4})-(\d{2})-(\d{2})/); if (!m) return null;
+  const wysylka = przesunRobocze(new Date(+m[1], +m[2]-1, +m[3]), t.wysylka);
+  return {wysylka, pakowanie: przesunRobocze(wysylka, -t.wczesniej)};
+}
+const DNI_KR = ['nd','pn','wt','śr','cz','pt','sb'];
+function dataKr(x){ return String(x.getDate()).padStart(2,'0')+'.'+String(x.getMonth()+1).padStart(2,'0')+' '+DNI_KR[x.getDay()]; }
+function terminHtml(r, ktory){
+  if (ZAKONCZONE_ST.includes(r.status)) return '<span class="fx-muted">—</span>';
+  const t = terminy(r.data); if (!t) return '';
+  const x = t[ktory], dzis = new Date(); dzis.setHours(0,0,0,0);
+  const po = x < dzis, kolor = ktory === 'wysylka' ? '#dc2626' : '#16a34a';
+  return '<span class="fx-termin" style="color:'+kolor+';font-weight:700;white-space:nowrap" title="'+(ktory==='wysylka'?'Ostatni dzień wysyłki: '+TERMINY[SKLEP].wysylka+' dni roboczych od zamówienia':'Pakowanie i zamówienie kuriera: '+TERMINY[SKLEP].wczesniej+' dni robocze przed terminem wysyłki')+'">'
+    + dataKr(x) + (po ? '<br><small style="font-weight:600">po terminie</small>' : '') + '</span>';
+}
 function odswiezZazn(){
   $('bulk').classList.toggle('on', zazn.size>0);
   $('bulkN').textContent = 'Zaznaczono: '+zazn.size;
@@ -46,8 +81,8 @@ async function loadList(){
     [...zazn].forEach(id=>{ if(!items.some(i=>String(i.wc_id)===String(id))) zazn.delete(id); }); odswiezZazn();
     if(!items.length){ $('listWrap').innerHTML='<div class="fx-empty">'+(kosz?'Kosz jest pusty. Zamówienia usunięte w panelu lub w sklepie trafiają tu na 30 dni.':'Brak zamówień w tym widoku.')+'</div>'; return; }
     const stron = Math.max(1, Math.ceil(r.razem / r.na_strone));
-    $('listWrap').innerHTML = '<div style="overflow:auto"><table class="fx-table"><thead><tr>'+(kosz?'':'<th class="ck"><input type="checkbox" id="ckAll" title="Zaznacz wszystkie na tej stronie"></th>')+'<th>Numer</th><th>Data</th><th>Klient</th><th>Telefon</th><th>Dostawa</th><th>Płatność</th><th style="text-align:right">Wartość</th><th>Status</th><th>Produkcja</th></tr></thead><tbody>'
-      + items.map(r=>'<tr data-id="'+r.wc_id+'">'+(kosz?'':'<td class="ck"><input type="checkbox" data-ck="'+r.wc_id+'"'+(zazn.has(String(r.wc_id))?' checked':'')+'></td>')+'<td class="fx-num">#'+esc(r.numer)+'</td><td>'+esc(r.data)+'</td><td><b>'+esc(r.klient)+'</b>'+(r.miasto?'<br><span class="fx-muted">'+esc(r.miasto)+'</span>':'')+'</td><td>'+esc(r.telefon)+'</td><td>'+esc(r.dostawa)+'</td><td>'+esc(r.platnosc)+'</td><td class="fx-kw">'+zl(r.wartosc)+'</td><td>'+(kosz?pill('trash')+(r.status_przed_koszem?'<br><span class="fx-muted">było: '+esc(STATUSY[r.status_przed_koszem]||r.status_przed_koszem)+'</span>':''):pill(r.status))+'</td><td>'+produkcja(r)+'</td></tr>').join('')
+    $('listWrap').innerHTML = '<div style="overflow:auto"><table class="fx-table"><thead><tr>'+(kosz?'':'<th class="ck"><input type="checkbox" id="ckAll" title="Zaznacz wszystkie na tej stronie"></th>')+'<th>Numer</th><th>Data</th><th>Klient</th><th>Telefon</th><th>Dostawa</th><th>Płatność</th><th style="text-align:right">Wartość</th><th>Status</th><th title="Pakowanie i zamówienie kuriera">Pakowanie / kurier</th><th title="Ostatni dzień wysyłki">Wysyłka do</th><th>Produkcja</th></tr></thead><tbody>'
+      + items.map(r=>'<tr data-id="'+r.wc_id+'">'+(kosz?'':'<td class="ck"><input type="checkbox" data-ck="'+r.wc_id+'"'+(zazn.has(String(r.wc_id))?' checked':'')+'></td>')+'<td class="fx-num">#'+esc(r.numer)+'</td><td>'+esc(r.data)+'</td><td><b>'+esc(r.klient)+'</b>'+(r.miasto?'<br><span class="fx-muted">'+esc(r.miasto)+'</span>':'')+'</td><td>'+esc(r.telefon)+'</td><td>'+esc(r.dostawa)+'</td><td>'+esc(r.platnosc)+'</td><td class="fx-kw">'+zl(r.wartosc)+'</td><td>'+(kosz?pill('trash')+(r.status_przed_koszem?'<br><span class="fx-muted">było: '+esc(STATUSY[r.status_przed_koszem]||r.status_przed_koszem)+'</span>':''):pill(r.status))+'</td><td>'+terminHtml(r,'pakowanie')+'</td><td>'+terminHtml(r,'wysylka')+'</td><td>'+produkcja(r)+'</td></tr>').join('')
       + '</tbody></table></div>'
       + (stron > 1 ? '<div class="fx-pager"><button class="btn btn-ghost" id="prev"'+(strona<=1?' disabled':'')+'>‹ Poprzednie</button><span>Strona '+strona+' z '+stron+' ('+r.razem+' zamówień)</span><button class="btn btn-ghost" id="next"'+(strona>=stron?' disabled':'')+'>Następne ›</button></div>' : '');
     $('listWrap').querySelectorAll('tr[data-id]').forEach(tr=>tr.onclick=e=>{ if(e.target.closest('.ck')) return; openDetail(tr.dataset.id); });
@@ -131,7 +166,7 @@ function renderDetail(){
     +   (kosz ? '' : '<div class="fx-sec"><h3>Status zamówienia</h3><div class="fx-actions"><select class="input" id="stSel">'+opcje+'</select><button class="btn" id="stBtn" type="button">Zmień status</button>'
     +     '<div class="fx-warn">Zmiana działa tak samo jak w sklepie – klient dostaje maila ze sklepu (np. przy „Zrealizowane”).</div></div></div>')
     +   '<div class="fx-sec"><h3>Klient</h3><div class="fx-kv"><span>Imię i nazwisko</span><div>'+esc(z.klient)+'</div><span>E-mail</span><div>'+(z.email?'<a href="mailto:'+esc(z.email)+'">'+esc(z.email)+'</a>':'')+'</div><span>Telefon</span><div>'+(z.telefon?'<a href="tel:'+esc(z.telefon.replace(/\s+/g,''))+'">'+esc(z.telefon)+'</a>':'')+'</div>'
-    +     '<span>Data</span><div>'+esc(String(z.data_utworzenia||'').slice(0,16))+'</div><span>Płatność</span><div>'+esc(z.platnosc)+(d.oplacone?'<br><span class="fx-muted">opłacone '+esc(String(d.oplacone).slice(0,16))+'</span>':'')+'</div></div></div>'
+    +     '<span>Data</span><div>'+esc(String(z.data_utworzenia||'').slice(0,16))+'</div>'+(terminy(z.data_utworzenia) && !ZAKONCZONE_ST.includes(z.status) ? '<span>Pakowanie / kurier</span><div>'+terminHtml({status:z.status,data:z.data_utworzenia},'pakowanie')+'</div><span>Wysyłka do</span><div>'+terminHtml({status:z.status,data:z.data_utworzenia},'wysylka')+'</div>' : '')+'<span>Płatność</span><div>'+esc(z.platnosc)+(d.oplacone?'<br><span class="fx-muted">opłacone '+esc(String(d.oplacone).slice(0,16))+'</span>':'')+'</div></div></div>'
     +   '<div class="fx-sec"><h3>Dane do faktury</h3><div>'+(adres({firma:f.firma, osoba:z.klient, adres:f.adres, kod:f.kod, miasto:f.miasto, kraj:f.kraj})||'<span class="fx-muted">brak</span>')+(f.nip?'<br>NIP: '+esc(f.nip):'')+'</div></div>'
     +   '<div class="fx-sec"><h3>Adres dostawy</h3><div>'+(adres(w)||'<span class="fx-muted">jak do faktury</span>')+(w.telefon?'<br>tel. '+esc(w.telefon):'')+'</div></div>'
     +   (hist ? '<div class="fx-sec"><h3>Zmiany w panelu</h3>'+hist+'</div>' : '')
