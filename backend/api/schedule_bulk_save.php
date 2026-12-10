@@ -75,7 +75,7 @@ function schedule_ensure_multi_schema(PDO $pdo): void {
 function schedule_percent($v): float {
   $p = (float)str_replace(',','.',(string)$v);
   if($p <= 0) $p = 100.0;
-  if($p > 100) $p = 100.0;
+  if($p > 200) $p = 200.0;   // 100% = 8 h; najwyżej 16 h na wpis (2026-12-10)
   return round($p,2);
 }
 

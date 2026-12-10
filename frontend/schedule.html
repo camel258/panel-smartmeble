@@ -225,16 +225,18 @@
       </div>
     </div>
 
-    <div style="margin-top:10px">
-      <label>Notatka (opcjonalnie)</label>
-      <input class="input" id="edNote" maxlength="255" placeholder="np. montaż kuchni etap 1">
+    <div style="margin-top:10px;display:grid;grid-template-columns:140px 1fr;gap:10px">
+      <div><label for="edHours">Czas pracy (godz.)</label>
+      <input class="input" id="edHours" type="number" min="0.5" max="16" step="0.5" value="8" title="8 h = pełny dzień; więcej = nadgodziny (do 16 h)"></div>
+      <div><label>Notatka (opcjonalnie)</label>
+      <input class="input" id="edNote" maxlength="255" placeholder="np. montaż kuchni etap 1"></div>
     </div>
 
     <div class="multi-box">
       <label class="smallcheck" style="font-weight:700;color:#e5e7eb">
         <input type="checkbox" id="edMultiToggle"> Dodaj drugi montaż / podziel dzień procentowo
       </label>
-      <div class="muted" style="font-size:12px;margin-top:6px">Użyj tego, gdy jeden pracownik ma tego samego dnia 2–4 montaże lub warsztat + montaż. Suma procentów nie może przekroczyć 100%.</div>
+      <div class="muted" style="font-size:12px;margin-top:6px">Użyj tego, gdy jeden pracownik ma tego samego dnia 2–4 montaże lub warsztat + montaż. 100% = 8 h; suma w dniu najwyżej 200% (16 h, z nadgodzinami).</div>
       <div id="edMultiRows" style="display:none;margin-top:10px"></div>
       <button class="btn" id="edAddMultiRow" type="button" style="display:none;margin-top:8px">+ Dodaj pozycję</button>
     </div>
@@ -300,8 +302,8 @@
       <input class="input" id="bulkNote" maxlength="255">
     </div>
     <div style="margin-top:10px">
-      <label>Procent dnia</label>
-      <input class="input" id="bulkPercent" type="number" min="1" max="100" step="1" value="100">
+      <label>Procent dnia (100% = 8 h, do 200% = 16 h)</label>
+      <input class="input" id="bulkPercent" type="number" min="1" max="200" step="1" value="100">
     </div>
 
     <div style="margin-top:10px">
@@ -390,10 +392,12 @@ function isSpecialMode(mode){ return ['custom','leave','day_off','sick'].include
 function badge(mode){
   return '<span class="pill ' + modeClass(mode) + '">' + modeIcon(mode) + ' ' + esc(modeLabel(mode)) + '</span>';
 }
+// czas pracy: 100% = 8 h (2026-12-10: także nadgodziny do 16 h) – pokazujemy godziny, gdy wpis ≠ 8 h
+function godz(p){ const h = Math.round(Number(p) * 8 / 100 * 10) / 10; return String(h).replace('.', ','); }
 function percentText(v){
   const p = Number(v == null ? 100 : v);
   if(!isFinite(p) || Math.abs(p-100) < 0.001) return '';
-  return '<span class="entry-percent">' + p + '%</span>';
+  return '<span class="entry-percent" title="' + p + '% dnia (100% = 8 h)">' + godz(p) + ' h</span>';
 }
 function manualEntries(userId, dateStr){
   return state.manual.filter(x => Number(x.user_id)===Number(userId) && String(x.work_date)===String(dateStr));
@@ -643,6 +647,7 @@ function openEditor(user, dateStr, base, man){
     + '<option value="special:sick">L4 / Zwolnienie</option>';
   $('edMode').value = man?.work_mode || 'install';
   $('edNote').value = man?.note || '';
+  $('edHours').value = String(Math.round(Number(man?.work_percent ?? 100) * 8 / 100 * 10) / 10);
   $('edDuplicate').checked = false;
   $('edDupMode').value = 'next_days';
   $('edDupCount').value = 1;
@@ -697,7 +702,7 @@ function renderMultiRows(entries){
     row.innerHTML =
       '<div><label>Zamówienie</label><select class="input multi-order">'+multiOrderOptions(c.user, selected)+'</select></div>'
       + '<div><label>Tryb</label><select class="input multi-mode"><option value="install">Montaż</option><option value="workshop">Warsztat</option></select></div>'
-      + '<div><label>% dnia</label><input class="input multi-percent" type="number" min="1" max="100" step="1" value="'+esc(entry.work_percent || 50)+'"></div>'
+      + '<div><label title="100% = 8 h">% dnia (100% = 8 h)</label><input class="input multi-percent" type="number" min="1" max="200" step="1" value="'+esc(entry.work_percent || 50)+'"></div>'
       + '<div><label>Notatka</label><input class="input multi-note" maxlength="255" value="'+esc(entry.note || '')+'"></div>'
       + '<button type="button" class="btn multi-remove" style="background:#404040;color:#fff;padding:8px 10px">×</button>';
     wrap.appendChild(row);
@@ -742,7 +747,7 @@ function collectMultiEntries(){
     sum += work_percent;
     out.push({order_id, work_mode, work_percent, note});
   });
-  if(sum > 100.01) throw new Error('percent_sum');
+  if(sum > 200.01) throw new Error('percent_sum');
   return out;
 }
 function setMultiUi(enabled){
@@ -812,7 +817,7 @@ edSave.onclick = async ()=>{
     if($('edMultiToggle') && $('edMultiToggle').checked){
       let entries;
       try{ entries = collectMultiEntries(); }
-      catch(e){ alert('Suma procentów nie może przekraczać 100%.'); return; }
+      catch(e){ alert('Czas pracy w dniu nie może przekroczyć 16 h (200%).'); return; }
       if(!entries.length){ alert('Dodaj minimum jedną pozycję podziału dnia.'); return; }
       for(const cell of cells){
         await apiPost('schedule_save.php', {
@@ -827,7 +832,7 @@ edSave.onclick = async ()=>{
         order_id: orderId,
         work_mode: specialMatch || $('edMode').value,
         note: $('edNote').value.trim(),
-        work_percent: 100,
+        work_percent: Math.max(1, Math.min(200, Math.round(Number(String($('edHours').value||'8').replace(',','.')) / 8 * 10000) / 100)),
         overwrite: 1
       });
     }

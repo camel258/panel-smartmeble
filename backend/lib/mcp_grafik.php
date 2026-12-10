@@ -51,7 +51,7 @@ function mcp_zakres(array $a, int $maksDni): array {
 function mcp_tryb_nazwa(string $mode): string { $m = array_flip(MCP_TRYBY); return $m[$mode] ?? ($mode === '' ? 'nieznany (stary wpis)' : $mode); }
 function mcp_procent($v): float {
   $p = round((float)str_replace(',', '.', (string)($v ?? 100)), 2);
-  if ($p <= 0 || $p > 100) throw new McpBlad("Procent dnia musi być od 1 do 100 (podano: {$v}).");
+  if ($p <= 0 || $p > 200) throw new McpBlad("Procent dnia musi być od 1 do 200 (100% = 8 h, 200% = 16 h; podano: {$v}).");
   return $p;
 }
 function mcp_osoby(PDO $pdo): array {
@@ -97,13 +97,13 @@ function mcp_narzedzia(): array {
     ['name' => 'grafik', 'description' => 'Wpisy grafiku pracy w zakresie dat (najwyżej 62 dni), opcjonalnie jednego pracownika. Każdy wpis ma id (potrzebne do zmiany/usunięcia), datę, pracownika, rodzaj (montaz, warsztat, urlop, wolne, l4, inne), procent dnia, zamówienie i notatkę.',
       'inputSchema' => ['type' => 'object', 'properties' => ['od' => $data, 'do' => $data, 'pracownik_id' => ['type' => 'integer']], 'required' => ['od', 'do']],
       'annotations' => ['readOnlyHint' => true]],
-    ['name' => 'zestawienie_dni', 'description' => 'Ile dni przepracował każdy pracownik w zakresie dat (najwyżej 366 dni): razem, montaż, warsztat, urlop, wolne, L4, inne; z podziałem na zamówienia oraz listą dni roboczych (pon–pt) bez żadnego wpisu. Dzień = suma procentów / 100.',
+    ['name' => 'zestawienie_dni', 'description' => 'Ile dni przepracował każdy pracownik w zakresie dat (najwyżej 366 dni): razem, montaż, warsztat, urlop, wolne, L4, inne; z podziałem na zamówienia oraz listą dni roboczych (pon–pt) bez żadnego wpisu. Dzień = suma procentów / 100 (100% = 8 h, więc nadgodziny zwiększają liczbę dni, np. 12 h = 1,5 dnia); godziny = dni × 8.',
       'inputSchema' => ['type' => 'object', 'properties' => ['od' => $data, 'do' => $data, 'pracownik_id' => ['type' => 'integer']], 'required' => ['od', 'do']],
       'annotations' => ['readOnlyHint' => true]],
     ['name' => 'przypisania', 'description' => 'Monterzy przypisani do zamówienia.',
       'inputSchema' => ['type' => 'object', 'properties' => ['zamowienie_id' => ['type' => 'integer']], 'required' => ['zamowienie_id']],
       'annotations' => ['readOnlyHint' => true]],
-    ['name' => 'grafik_zmien', 'description' => "PODGLĄD zmian w grafiku – niczego nie zapisuje. Zwraca listę zmian i kod; zapis dopiero narzędziem „zatwierdz” po zgodzie użytkownika. Akcje:\n- dodaj: {akcja:'dodaj', data, pracownik_id, rodzaj, procent?, zamowienie_id?, notatka?} – dopisuje wpis (inne wpisy tego dnia zostają);\n- ustaw_dzien: {akcja:'ustaw_dzien', data, pracownik_id, wpisy:[{rodzaj, procent?, zamowienie_id?, notatka?}]} – zastępuje cały dzień pracownika (pusta lista = wyczyść dzień);\n- zmien: {akcja:'zmien', id, ...pola do zmiany};\n- usun: {akcja:'usun', id}.\nRodzaj: montaz | warsztat (wymagają zamowienie_id) | urlop | wolne | l4 | inne. Procent domyślnie 100; suma procentów pracownika w dniu ≤ 100. Najwyżej 600 zmian w paczce.",
+    ['name' => 'grafik_zmien', 'description' => "PODGLĄD zmian w grafiku – niczego nie zapisuje. Zwraca listę zmian i kod; zapis dopiero narzędziem „zatwierdz” po zgodzie użytkownika. Akcje:\n- dodaj: {akcja:'dodaj', data, pracownik_id, rodzaj, procent?, zamowienie_id?, notatka?} – dopisuje wpis (inne wpisy tego dnia zostają);\n- ustaw_dzien: {akcja:'ustaw_dzien', data, pracownik_id, wpisy:[{rodzaj, procent?, zamowienie_id?, notatka?}]} – zastępuje cały dzień pracownika (pusta lista = wyczyść dzień);\n- zmien: {akcja:'zmien', id, ...pola do zmiany};\n- usun: {akcja:'usun', id}.\nRodzaj: montaz | warsztat (wymagają zamowienie_id) | urlop | wolne | l4 | inne. Czas pracy jako procent: 100 = 8 h (domyślnie), np. 125 = 10 h, 150 = 12 h; suma pracownika w dniu ≤ 200 (16 h). Nadgodziny wpisuj procentem ponad 100 zamiast notatki. Najwyżej 600 zmian w paczce.",
       'inputSchema' => ['type' => 'object', 'properties' => ['opis' => ['type' => 'string', 'description' => 'Krótki opis paczki, np. „grafik grudzień 2026 z pliku Daniela”'], 'zmiany' => ['type' => 'array', 'items' => ['type' => 'object']]], 'required' => ['zmiany']]],
     ['name' => 'przypisania_zmien', 'description' => "PODGLĄD zmian przypisań monterów do zamówień – niczego nie zapisuje; zapis narzędziem „zatwierdz”. Zmiany: [{akcja:'dodaj'|'usun', zamowienie_id, pracownik_id}].",
       'inputSchema' => ['type' => 'object', 'properties' => ['opis' => ['type' => 'string'], 'zmiany' => ['type' => 'array', 'items' => ['type' => 'object']]], 'required' => ['zmiany']]],
@@ -222,6 +222,7 @@ function mcp_t_zestawienie(PDO $pdo, array $a): array {
   $robocze = []; for ($t = strtotime($od); $t <= strtotime($do); $t += 86400) if ((int)date('N', $t) <= 5) $robocze[] = date('Y-m-d', $t);
   foreach ($wyn as $u => &$x) {
     foreach (['dni_pracy', 'montaz', 'warsztat', 'urlop', 'wolne', 'l4', 'inne', 'nieznany_rodzaj'] as $k) $x[$k] = round($x[$k], 2);
+    $x['godziny_pracy'] = round($x['dni_pracy'] * 8, 1);
     $x['zamowienia'] = array_values(array_map(function ($z) { $z['montaz'] = round($z['montaz'], 2); $z['warsztat'] = round($z['warsztat'], 2); return $z; }, $x['zamowienia']));
     $x['dni_robocze_bez_wpisu'] = array_values(array_filter($robocze, fn($d) => empty($dni[$u][$d])));
   }
@@ -297,7 +298,7 @@ function mcp_t_grafik_zmien(PDO $pdo, array $user, array $a): array {
     foreach ($dnia->fetchAll(PDO::FETCH_ASSOC) as $s) { $id = (int)$s['id']; if (isset($plan['usun'][$id])) continue; $suma += isset($plan['zmien'][$id]) ? 0 : (float)$s['work_percent']; }
     foreach ($plan['zmien'] as $z) if ((int)$z['po']['user_id'] === (int)$u && $z['po']['work_date'] === $d) $suma += $z['po']['work_percent'];
     foreach ($plan['dodaj'] as $z) if ((int)$z['user_id'] === (int)$u && $z['work_date'] === $d) $suma += $z['work_percent'];
-    if ($suma > 100.01) throw new McpBlad('Po zmianach ' . (mcp_osoby($pdo)[(int)$u]['full_name'] ?? "#$u") . " miałby {$d} łącznie " . round($suma, 2) . '% dnia (więcej niż 100%). Popraw procenty.');
+    if ($suma > 200.01) throw new McpBlad('Po zmianach ' . (mcp_osoby($pdo)[(int)$u]['full_name'] ?? "#$u") . " miałby {$d} łącznie " . round($suma, 2) . '% dnia (ponad 16 h). Popraw czas pracy.');
   }
   foreach (array_keys($plan['zmien']) as $id) if (isset($plan['usun'][$id])) unset($plan['zmien'][$id]);
   $n = count($plan['dodaj']) + count($plan['usun']) + count($plan['zmien']);
@@ -368,7 +369,7 @@ function mcp_t_zatwierdz(PDO $pdo, array $user, array $a): array {
       // suma procentów po zapisie (ktoś mógł w międzyczasie dopisać coś w panelu)
       $dni = []; foreach (array_merge($plan['dodaj'], array_column($plan['zmien'], 'po')) as $n) $dni[$n['user_id'] . '|' . $n['work_date']] = [$n['user_id'], $n['work_date']];
       $sum = $pdo->prepare('SELECT COALESCE(SUM(work_percent),0) FROM work_schedule_entries WHERE user_id=? AND work_date=?');
-      foreach ($dni as [$u, $d]) { $sum->execute([$u, $d]); if ((float)$sum->fetchColumn() > 100.01) throw new McpBlad("Po zapisie pracownik #{$u} miałby {$d} ponad 100% dnia (ktoś zmienił grafik po podglądzie). Nic nie zapisano – przygotuj podgląd jeszcze raz."); }
+      foreach ($dni as [$u, $d]) { $sum->execute([$u, $d]); if ((float)$sum->fetchColumn() > 200.01) throw new McpBlad("Po zapisie pracownik #{$u} miałby {$d} ponad 16 h (ktoś zmienił grafik po podglądzie). Nic nie zapisano – przygotuj podgląd jeszcze raz."); }
     } elseif ($p['rodzaj'] !== 'przypisania') {
       [$przed, $po, $logZam, $liczZam] = mcp_zatwierdz_zam($pdo, $user, $p, $plan);
     } else {
