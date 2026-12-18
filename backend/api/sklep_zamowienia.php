@@ -108,7 +108,18 @@ try {
     $pdo->prepare('INSERT INTO sklep_przesylki(sklep,wc_id,przewoznik,numer,zrodlo,user_id,user_name) VALUES(?,?,?,?,?,?,?)')
       ->execute([$kod, $wc_id, $przew, $numer, 'reczne', (int)($me['uid'] ?? ($me['id'] ?? 0)) ?: null, $kto ?: null]);
     sk_log($pdo, $kod, $wc_id, 'przesylka', 'Numer nadania ' . $przew . ': ' . $numer, $me);
-    json_ok(['ok' => true]);
+    // mail do klienta ze sklepu (notatka WooCommerce „dla klienta” – wygląd sklepu, widoczna też w koncie klienta) – 2026-12-18
+    $linki = ['Ambro Express' => 'https://ambroexpress.pl/sledzenie-przesylek', 'DPD' => 'https://tracktrace.dpd.com.pl/parcelDetails?p1=' . $numer,
+      'InPost' => 'https://inpost.pl/sledzenie-przesylek?number=' . $numer, 'DHL' => 'https://www.dhl.com/pl-pl/home/sledzenie.html?tracking-id=' . $numer,
+      'GLS' => 'https://gls-group.com/PL/pl/sledzenie-paczek?match=' . $numer, 'Poczta Polska' => 'https://emonitoring.poczta-polska.pl/?numer=' . $numer];
+    $tresc = "Dzień dobry,\n\nTwoje zamówienie zostało nadane do wysyłki.\n"
+      . ($przew !== 'Inny' ? "Przewoźnik: $przew\n" : '') . "Numer przesyłki: $numer\n"
+      . (isset($linki[$przew]) ? ($przew === 'Ambro Express' ? "Śledzenie przesyłki: {$linki[$przew]} (wpisz numer przesyłki w polu wyszukiwania)\n" : "Śledzenie przesyłki: {$linki[$przew]}\n") : '')
+      . "\nKurier skontaktuje się z Tobą przed doręczeniem. W razie pytań odpowiedz na tę wiadomość.\n\nDziękujemy za zakupy!\n" . (['frontypax' => 'Zespół Frontypax – frontypax.pl', 'zbudujmebel' => 'Zespół zbudujmebel.pl'][$kod] ?? $s['nazwa']);
+    $mail = true; $mailBlad = '';
+    try { sk_api($s, 'POST', "orders/$wc_id/notes", ['note' => $tresc, 'customer_note' => true]); sk_log($pdo, $kod, $wc_id, 'notatka', 'Do klienta: numer nadania ' . $numer . ' (wysłane automatycznie)', $me); }
+    catch (Throwable $e) { $mail = false; $mailBlad = 'Numer zapisany, ale mail do klienta nie poszedł – wyślij go ręcznie („Wyślij do klienta”).'; error_log('[panel] przesylka mail: ' . $e->getMessage()); }
+    json_ok(['ok' => true, 'mail' => $mail, 'mail_blad' => $mailBlad]);
   }
   if ($akcja === 'przesylka_usun') {
     $pid = (int)($body['przesylka_id'] ?? 0);

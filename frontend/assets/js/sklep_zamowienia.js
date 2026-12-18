@@ -340,14 +340,15 @@ function przesylkiHtml(lista){
     + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><select class="input" id="przesPrzew" style="max-width:170px">'+PRZEWOZNICY.map(x=>'<option>'+x+'</option>').join('')+'</select>'
     + '<input class="input" id="przesNr" placeholder="Numer nadania (np. z etykiety)" style="flex:1;min-width:180px" autocomplete="off">'
     + '<button class="btn" id="przesDodaj" type="button">Zapisz numer</button></div>'
-    + '<div class="fx-muted" style="font-size:12px;margin-top:6px">Kilka paczek = kilka numerów. Docelowo numery Ambro Express będą pobierane automatycznie.</div></div>';
+    + '<div class="fx-muted" style="font-size:12px;margin-top:6px">Po zapisaniu klient od razu dostaje maila ze sklepu z numerem i linkiem do śledzenia. Kilka paczek = kilka numerów (osobny mail do każdego). Docelowo numery Ambro Express będą pobierane automatycznie.</div></div>';
 }
 function przesylkiPodlacz(z){
   const dodaj = $('przesDodaj'); if (!dodaj) return;
   const zapisz = async () => {
     const numer = $('przesNr').value.trim(); if (!numer) { $('przesNr').focus(); return; }
     dodaj.disabled = true;
-    try { await apiPost(api('przesylka_dodaj'), {id: z.wc_id, przewoznik: $('przesPrzew').value, numer}); await openDetail(z.wc_id); }
+    if (!confirm('Zapisać numer '+numer+'? Klient od razu dostanie maila ze sklepu z numerem przesyłki.')) { dodaj.disabled = false; return; }
+    try { const r = await apiPost(api('przesylka_dodaj'), {id: z.wc_id, przewoznik: $('przesPrzew').value, numer}); if (r && r.mail === false) alert(r.mail_blad); await openDetail(z.wc_id); }
     catch(e){ alert('Nie zapisano numeru: '+blad(e)); dodaj.disabled = false; }
   };
   dodaj.onclick = zapisz;
