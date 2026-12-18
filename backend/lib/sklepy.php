@@ -96,6 +96,16 @@ function sk_schemat(PDO $pdo): void {
     sk_zapisz_ustawienie($pdo, '_', 'schemat', 2);
     $pdo->exec("UPDATE sklep_ustawienia SET wartosc=NULL WHERE klucz='ostatnia_synchronizacja'");   // pełne przeliczenie grup przy najbliższej synchronizacji
   }
+  // wersja 3 (2026-12-18): numery nadania przesyłek (na razie wpisywane ręcznie, docelowo z API kuriera)
+  if ((int)sk_ustawienie($pdo, '_', 'schemat', 1) < 3) {
+    $pdo->exec("CREATE TABLE IF NOT EXISTS sklep_przesylki (
+      id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, sklep VARCHAR(30) NOT NULL, wc_id BIGINT UNSIGNED NOT NULL,
+      przewoznik VARCHAR(40) NOT NULL, numer VARCHAR(80) NOT NULL, zrodlo VARCHAR(20) NOT NULL DEFAULT 'reczne',
+      user_id INT UNSIGNED NULL, user_name VARCHAR(190) NULL, utworzono TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+      KEY idx_zam (sklep, wc_id), KEY idx_numer (numer)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    sk_zapisz_ustawienie($pdo, '_', 'schemat', 3);
+  }
   $ok = true;
 }
 

@@ -83,7 +83,7 @@ async function loadList(){
     if(!items.length){ $('listWrap').innerHTML='<div class="fx-empty">'+(kosz?'Kosz jest pusty. Zamówienia usunięte w panelu lub w sklepie trafiają tu na 30 dni.':'Brak zamówień w tym widoku.')+'</div>'; return; }
     const stron = Math.max(1, Math.ceil(r.razem / r.na_strone));
     $('listWrap').innerHTML = '<div style="overflow:auto"><table class="fx-table"><thead><tr>'+(kosz?'':'<th class="ck"><input type="checkbox" id="ckAll" title="Zaznacz wszystkie na tej stronie"></th>')+'<th>Numer</th><th>Data</th><th>Klient</th><th>Telefon</th><th>Dostawa</th><th>Płatność</th><th style="text-align:right">Wartość</th><th>Status</th><th title="Pakowanie i zamówienie kuriera">Pakowanie / kurier</th><th title="Ostatni dzień wysyłki">Wysyłka do</th><th>Produkcja</th></tr></thead><tbody>'
-      + items.map(r=>'<tr data-id="'+r.wc_id+'">'+(kosz?'':'<td class="ck"><input type="checkbox" data-ck="'+r.wc_id+'"'+(zazn.has(String(r.wc_id))?' checked':'')+'></td>')+'<td class="fx-num">#'+esc(r.numer)+'</td><td>'+esc(r.data)+'</td><td><b>'+esc(r.klient)+'</b>'+(r.miasto?'<br><span class="fx-muted">'+esc(r.miasto)+'</span>':'')+'</td><td>'+esc(r.telefon)+'</td><td>'+esc(r.dostawa)+'</td><td>'+esc(r.platnosc)+'</td><td class="fx-kw">'+zl(r.wartosc)+'</td><td>'+(kosz?pill('trash')+(r.status_przed_koszem?'<br><span class="fx-muted">było: '+esc(STATUSY[r.status_przed_koszem]||r.status_przed_koszem)+'</span>':''):pill(r.status))+'</td><td>'+terminHtml(r,'pakowanie')+'</td><td>'+terminHtml(r,'wysylka')+'</td><td>'+produkcja(r)+'</td></tr>').join('')
+      + items.map(r=>'<tr data-id="'+r.wc_id+'">'+(kosz?'':'<td class="ck"><input type="checkbox" data-ck="'+r.wc_id+'"'+(zazn.has(String(r.wc_id))?' checked':'')+'></td>')+'<td class="fx-num">#'+esc(r.numer)+'</td><td>'+esc(r.data)+'</td><td><b>'+esc(r.klient)+'</b>'+(r.miasto?'<br><span class="fx-muted">'+esc(r.miasto)+'</span>':'')+'</td><td>'+esc(r.telefon)+'</td><td>'+esc(r.dostawa)+'</td><td>'+esc(r.platnosc)+'</td><td class="fx-kw">'+zl(r.wartosc)+'</td><td>'+(kosz?pill('trash')+(r.status_przed_koszem?'<br><span class="fx-muted">było: '+esc(STATUSY[r.status_przed_koszem]||r.status_przed_koszem)+'</span>':''):pill(r.status))+((r.przesylki||[]).length?'<div class="fx-muted" style="font-size:11.5px;margin-top:4px;white-space:nowrap" title="Numer nadania">📦 '+r.przesylki.map(x=>esc(x.numer)).join(', ')+'</div>':'')+'</td><td>'+terminHtml(r,'pakowanie')+'</td><td>'+terminHtml(r,'wysylka')+'</td><td>'+produkcja(r)+'</td></tr>').join('')
       + '</tbody></table></div>'
       + (stron > 1 ? '<div class="fx-pager"><button class="btn btn-ghost" id="prev"'+(strona<=1?' disabled':'')+'>‹ Poprzednie</button><span>Strona '+strona+' z '+stron+' ('+r.razem+' zamówień)</span><button class="btn btn-ghost" id="next"'+(strona>=stron?' disabled':'')+'>Następne ›</button></div>' : '');
     $('listWrap').querySelectorAll('tr[data-id]').forEach(tr=>tr.onclick=e=>{ if(e.target.closest('.ck')) return; openDetail(tr.dataset.id); });
@@ -166,6 +166,7 @@ function renderDetail(){
     + '</div><div>'
     +   (kosz ? '' : '<div class="fx-sec"><h3>Status zamówienia</h3><div class="fx-actions"><select class="input" id="stSel">'+opcje+'</select><button class="btn" id="stBtn" type="button">Zmień status</button>'
     +     '<div class="fx-warn">Zmiana działa tak samo jak w sklepie – klient dostaje maila ze sklepu (np. przy „Zrealizowane”).</div></div></div>')
+    +   (kosz ? '' : przesylkiHtml(detail.przesylki || []))
     +   '<div class="fx-sec"><h3>Klient</h3><div class="fx-kv"><span>Imię i nazwisko</span><div>'+esc(z.klient)+'</div><span>E-mail</span><div>'+(z.email?'<a href="mailto:'+esc(z.email)+'">'+esc(z.email)+'</a>':'')+'</div><span>Telefon</span><div>'+(z.telefon?'<a href="tel:'+esc(z.telefon.replace(/\s+/g,''))+'">'+esc(z.telefon)+'</a>':'')+'</div>'
     +     '<span>Data</span><div>'+esc(String(z.data_utworzenia||'').slice(0,16))+'</div>'+(terminy(z.data_utworzenia) && !ZAKONCZONE_ST.includes(z.status) ? '<span>Pakowanie / kurier</span><div>'+terminHtml({status:z.status,data:z.data_utworzenia},'pakowanie')+'</div><span>Wysyłka do</span><div>'+terminHtml({status:z.status,data:z.data_utworzenia},'wysylka')+'</div>' : '')+'<span>Płatność</span><div>'+esc(z.platnosc)+(d.oplacone?'<br><span class="fx-muted">opłacone '+esc(String(d.oplacone).slice(0,16))+'</span>':'')+'</div></div></div>'
     +   '<div class="fx-sec"><h3>Dane do faktury</h3><div>'+(adres({firma:f.firma, osoba:z.klient, adres:f.adres, kod:f.kod, miasto:f.miasto, kraj:f.kraj})||'<span class="fx-muted">brak</span>')+(f.nip?'<br>NIP: '+esc(f.nip):'')+'</div></div>'
@@ -200,6 +201,7 @@ function renderDetail(){
     try{ await apiPost(api('notatka'), {id: z.wc_id, tresc: t, dla_klienta: true}); await openDetail(z.wc_id); }
     catch(e){ alert('Nie udało się wysłać: '+blad(e)); $('msgBtn').disabled = false; }
   };
+  przesylkiPodlacz(z);
   if (!$('stBtn')) { $('noteBtn').onclick = notatka; return; }
   $('stBtn').onclick = async () => {
     const s = $('stSel').value; if (s === z.status) return;
@@ -316,4 +318,43 @@ async function zakupyZbiorcze(){
 if (SKLEP === 'zbudujmebel' && $('bulkClr')) {
   $('bulkClr').insertAdjacentHTML('beforebegin', '<button class="btn" id="zkBulk" type="button" title="Płyty, obrzeża i okucia dla zaznaczonych zamówień (wspólny rozkrój)">Lista zakupów dla zaznaczonych</button>');
   $('zkBulk').onclick = zakupyZbiorcze;
+}
+
+
+// ── numer nadania przesyłki (2026-12-18): wpisywany ręcznie po wysyłce, docelowo z API kuriera ──
+const PRZEWOZNICY = ['Ambro Express','DPD','InPost','DHL','GLS','Poczta Polska','Inny'];
+function linkSledzenia(p){
+  const n = encodeURIComponent(p.numer);
+  return {'DPD':'https://tracktrace.dpd.com.pl/parcelDetails?p1='+n, 'InPost':'https://inpost.pl/sledzenie-przesylek?number='+n,
+    'Ambro Express':'https://ambroexpress.pl/sledzenie-przesylek', 'DHL':'https://www.dhl.com/pl-pl/home/sledzenie.html?tracking-id='+n,
+    'GLS':'https://gls-group.com/PL/pl/sledzenie-paczek?match='+n, 'Poczta Polska':'https://emonitoring.poczta-polska.pl/?numer='+n}[p.przewoznik] || '';
+}
+function przesylkiHtml(lista){
+  const wiersze = lista.map(p => { const l = linkSledzenia(p);
+    return '<div class="fx-note" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><b style="font-family:monospace;font-size:14px">'+esc(p.numer)+'</b>'
+      + '<span class="fx-muted">'+esc(p.przewoznik)+' · '+esc(p.data||'')+(p.user_name?' · '+esc(p.user_name):'')+'</span>'
+      + (l ? '<a href="'+esc(l)+'" target="_blank" rel="noopener" style="font-size:12.5px">śledzenie ↗</a>' : '')
+      + '<button type="button" class="btn btn-ghost" data-przes-usun="'+Number(p.id)+'" style="margin-left:auto;padding:3px 9px;font-size:12px">Usuń</button></div>'; }).join('');
+  return '<div class="fx-sec"><h3>Wysyłka – numer nadania</h3>'
+    + (wiersze || '<div class="fx-muted" style="margin-bottom:8px">Brak numeru nadania. Wpisz go po wysłaniu paczki.</div>')
+    + '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><select class="input" id="przesPrzew" style="max-width:170px">'+PRZEWOZNICY.map(x=>'<option>'+x+'</option>').join('')+'</select>'
+    + '<input class="input" id="przesNr" placeholder="Numer nadania (np. z etykiety)" style="flex:1;min-width:180px" autocomplete="off">'
+    + '<button class="btn" id="przesDodaj" type="button">Zapisz numer</button></div>'
+    + '<div class="fx-muted" style="font-size:12px;margin-top:6px">Kilka paczek = kilka numerów. Docelowo numery Ambro Express będą pobierane automatycznie.</div></div>';
+}
+function przesylkiPodlacz(z){
+  const dodaj = $('przesDodaj'); if (!dodaj) return;
+  const zapisz = async () => {
+    const numer = $('przesNr').value.trim(); if (!numer) { $('przesNr').focus(); return; }
+    dodaj.disabled = true;
+    try { await apiPost(api('przesylka_dodaj'), {id: z.wc_id, przewoznik: $('przesPrzew').value, numer}); await openDetail(z.wc_id); }
+    catch(e){ alert('Nie zapisano numeru: '+blad(e)); dodaj.disabled = false; }
+  };
+  dodaj.onclick = zapisz;
+  $('przesNr').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.defaultPrevented) { e.preventDefault(); zapisz(); } });
+  $('panel').querySelectorAll('[data-przes-usun]').forEach(b => b.onclick = async () => {
+    if (!confirm('Usunąć ten numer nadania?')) return;
+    try { await apiPost(api('przesylka_usun'), {id: z.wc_id, przesylka_id: Number(b.dataset.przesUsun)}); await openDetail(z.wc_id); }
+    catch(e){ alert('Nie usunięto: '+blad(e)); }
+  });
 }

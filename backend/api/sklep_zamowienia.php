@@ -49,7 +49,14 @@ try {
     $st->execute($par);
     $items = $st->fetchAll(PDO::FETCH_ASSOC);
     $etapy = sk_etapy_zamowien($pdo, $kod, array_column($items, 'wc_id'));
-    foreach ($items as &$it) { $it['etapy'] = $etapy[(int)$it['wc_id']] ?? (object)[]; $it['grupy'] = array_values(array_filter(explode(',', (string)$it['grupy']))); }
+    $przes = [];
+    if ($items) {
+      $in = implode(',', array_map('intval', array_column($items, 'wc_id')));
+      $q = $pdo->prepare("SELECT wc_id, przewoznik, numer FROM sklep_przesylki WHERE sklep=? AND wc_id IN ($in) ORDER BY id");
+      $q->execute([$kod]);
+      foreach ($q->fetchAll(PDO::FETCH_ASSOC) as $r) $przes[(int)$r['wc_id']][] = ['przewoznik' => $r['przewoznik'], 'numer' => $r['numer']];
+    }
+    foreach ($items as &$it) { $it['etapy'] = $etapy[(int)$it['wc_id']] ?? (object)[]; $it['grupy'] = array_values(array_filter(explode(',', (string)$it['grupy']))); $it['przesylki'] = $przes[(int)$it['wc_id']] ?? []; }
     unset($it);
     $liczniki = [];
     foreach ($pdo->query('SELECT status, COUNT(*) n FROM sklep_zamowienia WHERE sklep=' . $pdo->quote($kod) . ' GROUP BY status')->fetchAll(PDO::FETCH_ASSOC) as $r) $liczniki[$r['status']] = (int)$r['n'];
@@ -78,11 +85,40 @@ try {
     $st->execute([$kod, $wc_id]);
     $etapy = [];
     foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $e) $etapy[$e['grupa']][$e['etap']] = ['kto' => $e['user_name'], 'kiedy' => $e['data']];
-    json_ok(['ok' => true, 'item' => $z, 'etapy' => (object)$etapy, 'etapy_def' => sk_etapy($kod), 'notatki' => $notatki, 'notatki_blad' => $blad, 'historia' => $historia, 'statusy' => sk_statusy($pdo, $kod),
+    $st = $pdo->prepare("SELECT id, przewoznik, numer, zrodlo, user_name, DATE_FORMAT(utworzono,'%Y-%m-%d %H:%i') data FROM sklep_przesylki WHERE sklep=? AND wc_id=? ORDER BY id");
+    $st->execute([$kod, $wc_id]);
+    $przesylki = $st->fetchAll(PDO::FETCH_ASSOC);
+    json_ok(['ok' => true, 'item' => $z, 'przesylki' => $przesylki, 'etapy' => (object)$etapy, 'etapy_def' => sk_etapy($kod), 'notatki' => $notatki, 'notatki_blad' => $blad, 'historia' => $historia, 'statusy' => sk_statusy($pdo, $kod),
       'link_sklep' => $s['url'] . '/wp-admin/admin.php?page=wc-orders&action=edit&id=' . $wc_id]);
   }
 
   if (!$post) json_err('method_not_allowed', 405);
+
+  // numer nadania przesyłki (2026-12-18) – wpisywany ręcznie po wysyłce; docelowo z API kuriera (Ambro Express)
+  if ($akcja === 'przesylka_dodaj') {
+    $przew = trim((string)($body['przewoznik'] ?? 'Ambro Express'));
+    $numer = strtoupper(preg_replace('/\s+/', '', (string)($body['numer'] ?? '')));
+    if (!in_array($przew, ['Ambro Express', 'DPD', 'InPost', 'DHL', 'GLS', 'Poczta Polska', 'Inny'], true)) $przew = 'Inny';
+    if (!preg_match('/^[A-Z0-9-]{4,60}$/', $numer)) json_err('bad_request', 422, ['details' => 'Numer przesyłki: same litery, cyfry i myślniki (4–60 znaków).']);
+    $st = $pdo->prepare('SELECT 1 FROM sklep_zamowienia WHERE sklep=? AND wc_id=?'); $st->execute([$kod, $wc_id]);
+    if (!$st->fetchColumn()) json_err('not_found', 404);
+    $st = $pdo->prepare('SELECT 1 FROM sklep_przesylki WHERE sklep=? AND wc_id=? AND numer=?'); $st->execute([$kod, $wc_id, $numer]);
+    if ($st->fetchColumn()) json_err('bad_request', 422, ['details' => 'Ten numer jest już wpisany przy tym zamówieniu.']);
+    $kto = trim((string)($me['name'] ?? ($me['full_name'] ?? '')));
+    $pdo->prepare('INSERT INTO sklep_przesylki(sklep,wc_id,przewoznik,numer,zrodlo,user_id,user_name) VALUES(?,?,?,?,?,?,?)')
+      ->execute([$kod, $wc_id, $przew, $numer, 'reczne', (int)($me['uid'] ?? ($me['id'] ?? 0)) ?: null, $kto ?: null]);
+    sk_log($pdo, $kod, $wc_id, 'przesylka', 'Numer nadania ' . $przew . ': ' . $numer, $me);
+    json_ok(['ok' => true]);
+  }
+  if ($akcja === 'przesylka_usun') {
+    $pid = (int)($body['przesylka_id'] ?? 0);
+    $st = $pdo->prepare('SELECT przewoznik, numer FROM sklep_przesylki WHERE id=? AND sklep=? AND wc_id=?'); $st->execute([$pid, $kod, $wc_id]);
+    $r = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$r) json_err('not_found', 404);
+    $pdo->prepare('DELETE FROM sklep_przesylki WHERE id=?')->execute([$pid]);
+    sk_log($pdo, $kod, $wc_id, 'przesylka', 'Usunięto numer nadania ' . $r['przewoznik'] . ': ' . $r['numer'], $me);
+    json_ok(['ok' => true]);
+  }
 
   if ($akcja === 'status') {
     $nowy = (string)($body['status'] ?? '');
