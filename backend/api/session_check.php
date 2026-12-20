@@ -61,5 +61,8 @@ json_ok(['ok'=>true,'user'=>$u,'caps'=>[
   'is_admin'=> in_array($role,[1,999],true) ? 1 : 0,
   'modules'=>$moduleCaps,
   // konektor Claude (MCP) – lista w .env MCP_UZYTKOWNICY
+  // Harmonogram AI – .env HARMONOGRAM_UZYTKOWNICY; koszty API na dashboardzie – HARMONOGRAM_KOSZTY_DLA
+  'harmonogram'=> (function() use ($u, $role){ $id=(int)($u['uid'] ?? $u['id'] ?? 0); return in_array($id, array_map('intval', explode(',', (string)envv('HARMONOGRAM_UZYTKOWNICY','1,2'))), true) && in_array($role,[1,999],true) ? 1 : 0; })(),
+  'koszty_api'=> (function() use ($u, $role){ $id=(int)($u['uid'] ?? $u['id'] ?? 0); return in_array($id, array_map('intval', explode(',', (string)envv('HARMONOGRAM_KOSZTY_DLA','1'))), true) && in_array($role,[1,999],true) ? 1 : 0; })(),
   'mcp'=> (function() use ($u, $role){ require_once __DIR__ . '/../lib/mcp_grafik.php'; return mcp_moze(['id'=>(int)($u['uid'] ?? $u['id'] ?? 0),'role_id'=>$role,'is_active'=>1]) ? 1 : 0; })()
 ]]);

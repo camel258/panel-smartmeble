@@ -60,6 +60,7 @@ function buildMenuForRole(role){
     {href:'frontypax.html', label:'FRONTYPAX', code:'frontypax', ico:'shop', licznik:'frontypax'},
     {href:'zbudujmebel.html', label:'ZBUDUJMEBEL', code:'zbudujmebel', ico:'shop', licznik:'zbudujmebel'},
     {grp:'Planowanie'},
+    {href:'harmonogram_ai.html', label:'Harmonogram AI', code:'schedule', attr:'data-harm-only', ico:'cal'},
     {href:'schedule.html', label:'Grafik', code:'schedule', ico:'cal'},
     {href:'grafik_ekip.html', label:'Grafik testowy (ekipy)', code:'schedule', attr:'data-admin-only', ico:'cal'},
     {href:'ekipy.html', label:'Ekipy', code:'schedule', attr:'data-admin-only', ico:'team'},
@@ -251,6 +252,7 @@ function drawMenu(role, caps){
   document.querySelectorAll('[data-admin-only]').forEach(a=>{ a.style.display = isAdmin ? '' : 'none'; });
   document.querySelectorAll('[data-super-only]').forEach(a=>{ a.style.display = isSuper ? '' : 'none'; });
   document.querySelectorAll('[data-finance-only]').forEach(a=>{ a.style.display = canFin ? '' : 'none'; });
+  document.querySelectorAll('[data-harm-only]').forEach(a=>{ a.style.display = caps.harmonogram ? '' : 'none'; });   // Harmonogram AI – tylko Kamil i Daniel
 
   Object.entries({
     'aktualnosci.html':'news',
