@@ -1,0 +1,325 @@
+<!doctype html><html lang="pl"><head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Harmonogram AI – Smart Meble</title>
+<link rel="icon" href="assets/img/favicon.ico">
+<link rel="stylesheet" href="assets/css/theme_v17.css"/>
+<style>
+.ha{display:grid;grid-template-columns:minmax(330px,420px) 1fr;gap:14px;align-items:start}
+@media (max-width:1100px){.ha{grid-template-columns:1fr}}
+.ha-czat{display:flex;flex-direction:column;height:calc(100vh - var(--tb-h,64px) - 40px);min-height:480px;position:sticky;top:calc(var(--tb-h,64px) + 10px)}
+@media (max-width:1100px){.ha-czat{position:static;height:70vh}}
+.ha-lista{flex:1;overflow-y:auto;padding:4px 2px 8px;display:flex;flex-direction:column;gap:9px}
+.ha-m{max-width:94%;padding:8px 11px;border-radius:12px;line-height:1.5;font-size:14px;border:1px solid var(--border);word-wrap:break-word}
+.ha-m .kto{font-size:11.5px;color:var(--muted);margin-bottom:2px;font-weight:600}
+.ha-m.user{align-self:flex-end;background:var(--field)}
+.ha-m.user.ja{border-color:var(--accent)}
+.ha-m.ai{align-self:flex-start;background:var(--card)}
+.ha-m.ai .kto{color:var(--accent)}
+.ha-m.system{align-self:center;font-size:12px;color:var(--muted);border:none;padding:2px 6px;text-align:center}
+.ha-m ul{margin:4px 0;padding-left:18px}
+.ha-karta{margin-top:8px;border:1px solid var(--accent);border-radius:10px;padding:8px 10px;font-size:13px;background:rgba(183,211,49,.06)}
+.ha-karta.stan{border-color:var(--border);background:transparent}
+.ha-karta ul{margin:4px 0 6px;padding-left:18px;max-height:200px;overflow:auto}
+.ha-karta .przyc{display:flex;gap:6px;flex-wrap:wrap}
+.ha-karta button{padding:4px 10px;font-size:12.5px;border-radius:8px}
+.ha-pisz{display:flex;gap:8px;margin-top:8px}
+.ha-pisz textarea{flex:1;min-height:44px;max-height:180px;resize:vertical;font:inherit}
+.ha-pracuje{font-size:12.5px;color:var(--muted);padding:2px 4px;display:none}
+.ha-pracuje.on{display:block}
+.ha-licz{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.ha-licz div{border:1px solid var(--border);border-radius:10px;padding:6px 11px;font-size:12.5px;color:var(--muted);background:var(--card)}
+.ha-licz b{display:block;font-size:17px;color:var(--text)}
+.ha-licz .alarm b{color:#f87171}
+.ha-zakl{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
+.ha-zakl button{background:transparent;color:var(--text);border:1px solid var(--border);padding:5px 12px;border-radius:9px;cursor:pointer;font-size:13px}
+.ha-zakl button.on{background:var(--accent);color:var(--accent-contrast);border-color:var(--accent)}
+.ha-zakl .nav{margin-left:auto;display:flex;gap:6px;align-items:center;font-size:13px;color:var(--muted)}
+.ha-widok{overflow-x:auto}
+table.ha-t{border-collapse:collapse;width:100%;font-size:12.5px}
+.ha-t th,.ha-t td{border:1px solid var(--border);padding:4px 5px;vertical-align:top;text-align:left}
+.ha-t th{color:var(--muted);font-weight:600;background:var(--card);white-space:nowrap}
+.ha-t td.dzis,.ha-t th.dzis{background:rgba(183,211,49,.07)}
+.ha-chip{display:block;border-radius:6px;padding:2px 5px;margin:1px 0;font-size:11.5px;line-height:1.35;border-left:4px solid var(--muted);background:var(--field)}
+.ha-chip.install{border-left-color:#f87171}.ha-chip.workshop{border-left-color:#34d399}.ha-chip.leave,.ha-chip.day_off,.ha-chip.sick{border-left-color:#9ca3af;opacity:.75}
+.ha-gantt td.d{padding:0;min-width:15px;height:24px;position:relative}
+.ha-gantt td.d.we{background:rgba(127,127,127,.08)}
+.ha-gantt .bar{position:absolute;left:0;right:0;top:4px;bottom:4px}
+.ha-gantt .mk{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px}
+.ha-gantt td.nazwa{white-space:nowrap;max-width:240px;overflow:hidden;text-overflow:ellipsis}
+.ha-obc .pas{height:10px;border-radius:5px;background:var(--field);overflow:hidden;margin-top:3px}
+.ha-obc .pas i{display:block;height:100%;background:var(--accent)}
+.ha-obc .pas i.za{background:#f87171}
+.ha-boks{margin-top:14px}
+.ha-pyt{border:1px solid var(--border);border-radius:10px;padding:8px 10px;margin:6px 0;font-size:13.5px}
+.ha-pyt .op{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.ha-pyt .op button{padding:4px 10px;font-size:12.5px;border-radius:8px}
+.ha-muted{color:var(--muted);font-size:12.5px}
+.ha-leg{display:flex;gap:10px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);margin:6px 0}
+.ha-leg span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;background:var(--k);vertical-align:-1px}
+.bt2{background:transparent;color:var(--text);border:1px solid var(--border)}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar"><div class="brand"></div><nav></nav></aside>
+  <div class="content">
+    <div id="appTopbar" data-title="Harmonogram AI" data-subtitle="Organizacja pracy z asystentem AI – Kamil i Daniel"></div>
+    <main class="main">
+      <div id="err" class="err" style="margin-bottom:10px"></div>
+      <div class="ha">
+        <section class="card ha-czat">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px"><h3 style="margin:0">Czat z AI</h3><span class="ha-muted" id="haKoszt"></span></div>
+          <div class="ha-lista" id="haLista"><div class="ha-muted">Ładowanie…</div></div>
+          <div class="ha-pracuje" id="haPracuje">AI pisze odpowiedź…</div>
+          <div class="ha-pisz"><textarea class="input" id="haTekst" placeholder="Napisz do AI (Enter – wyślij, Shift+Enter – nowa linia)"></textarea><button class="btn" id="haWyslij" type="button">Wyślij</button></div>
+        </section>
+        <section>
+          <div class="ha-licz" id="haLicz"></div>
+          <div class="card">
+            <div class="ha-zakl" id="haZakl"></div>
+            <div class="ha-widok" id="haWidok"><div class="ha-muted">Ładowanie…</div></div>
+          </div>
+          <div class="card ha-boks"><h3 style="margin:0 0 4px">Pytania od AI</h3><div id="haPytania" class="ha-muted">—</div></div>
+          <div class="card ha-boks"><h3 style="margin:0 0 4px">Maile z zamowienia@ do przypisania</h3><div id="haDost" class="ha-muted">—</div></div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+<script src="config.js"></script>
+<script src="assets/js/menu.js"></script>
+<script src="assets/js/topbar.js"></script>
+<script>
+const $h = id => document.getElementById(id);
+const esc = v => String(v==null?'':v).replace(/[&<>"']/g, s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[s]));
+function blad(e){ let m=String(e&&e.message||e); try{ const j=JSON.parse(m); m=j.details||j.error||m; }catch(_){} return m; }
+const API = 'harmonogram.php';
+const DNI = ['nd','pn','wt','śr','cz','pt','sb'];
+const TRYBY = {install:'Montaż', workshop:'Stolarnia', leave:'Urlop', day_off:'Wolne', sick:'L4', custom:'Inne'};
+let S = {ja:null, ostatni:0, widok:null, etapy:{}, nazwyLicz:{}, aktywny:null, od:poniedzialek(new Date()), dane:null, pracuje:false, czekam:false, timer:null};
+
+function poniedzialek(d){ const x=new Date(d); x.setHours(12,0,0,0); const w=(x.getDay()+6)%7; x.setDate(x.getDate()-w); return x; }
+function ymd(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function plus(d,n){ const x=new Date(d); x.setDate(x.getDate()+n); return x; }
+function krotka(s){ if(!s) return ''; const d=new Date(s+'T12:00:00'); return DNI[d.getDay()]+' '+String(d.getDate()).padStart(2,'0')+'.'+String(d.getMonth()+1).padStart(2,'0'); }
+const DZIS = ymd(new Date());
+const usd = v => Number(v||0).toLocaleString('pl-PL',{minimumFractionDigits:2,maximumFractionDigits:2});
+
+// ── tekst AI: **pogrubienie**, listy „- ”, akapity ──
+function md(t){
+  const linie = esc(t).split('\n'); let o=''; let lista=false;
+  for(const l of linie){
+    const li = l.match(/^\s*[-•*]\s+(.*)$/) || l.match(/^\s*\d+\.\s+(.*)$/);
+    if(li){ if(!lista){ o+='<ul>'; lista=true; } o+='<li>'+li[1]+'</li>'; continue; }
+    if(lista){ o+='</ul>'; lista=false; }
+    o += l.trim()==='' ? '<br>' : l+'<br>';
+  }
+  if(lista) o+='</ul>';
+  return o.replace(/\*\*(.+?)\*\*/g,'<b>$1</b>').replace(/(<br>){3,}/g,'<br><br>');
+}
+
+// ── czat ──
+function karta(m, a, i){
+  const stan = a.stan ? '<div class="ha-muted">'+({zatwierdzona:'✔ zatwierdzona', odrzucona:'✘ odrzucona', 'cofnięta':'↶ cofnięta'}[a.stan]||a.stan)+(a.kto?' – '+esc(a.kto):'')+(a.kiedy?' ('+esc(a.kiedy)+')':'')+'</div>' : '';
+  if(a.typ==='widok') return '<div class="ha-karta stan">🎨 Zmieniono wygląd zakładki: '+esc(a.opis)+stan+(a.stan?'':'<div class="przyc" style="margin-top:4px"><button class="btn bt2" data-cofnij="'+m.id+':'+i+'">Cofnij wygląd</button></div>')+'</div>';
+  if(a.typ==='zlecenie') return '<div class="ha-karta stan">📝 Zlecenie zmiany <b>'+esc(a.numer)+'</b> w kolejce: '+esc(a.opis)+'</div>';
+  const lista = (a.zmiany||[]).length ? '<ul>'+a.zmiany.map(z=>'<li>'+esc(z)+'</li>').join('')+'</ul>' : '';
+  let przyc = '';
+  if(!a.stan) przyc = '<div class="przyc"><button class="btn" data-zatw="'+m.id+':'+i+'">Zatwierdź</button><button class="btn bt2" data-odrz="'+m.id+':'+i+'">Odrzuć</button></div>';
+  else if(a.stan==='zatwierdzona') przyc = '<div class="przyc" style="margin-top:4px"><button class="btn bt2" data-cofnij="'+m.id+':'+i+'">Cofnij</button></div>';
+  return '<div class="ha-karta'+(a.stan?' stan':'')+'"><b>Propozycja:</b> '+esc(a.opis)+lista+stan+przyc+'</div>';
+}
+function wiadomosc(m){
+  if(m.rola==='system') return '<div class="ha-m system" data-id="'+m.id+'">'+esc(m.tresc)+' · '+esc(m.kiedy.slice(11))+'</div>';
+  const ja = m.rola==='user' && S.ja && Number(m.user_id)===S.ja.id;
+  const kto = m.rola==='ai' ? 'AI' : m.autor;
+  return '<div class="ha-m '+m.rola+(ja?' ja':'')+'" data-id="'+m.id+'"><div class="kto">'+esc(kto)+' · '+esc(m.kiedy.slice(8,10)+'.'+m.kiedy.slice(5,7)+' '+m.kiedy.slice(11))+'</div>'
+    + (m.rola==='ai' ? md(m.tresc) : esc(m.tresc).replace(/\n/g,'<br>'))
+    + (m.akcje||[]).map((a,i)=>karta(m,a,i)).join('') + '</div>';
+}
+function dopisz(lista, odNowa){
+  const box = $h('haLista'); const naDole = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  if(odNowa) box.innerHTML = lista.length ? '' : '<div class="ha-muted" id="haPusto">Zacznijcie rozmowę – np. „Pokaż obciążenie na 4 tygodnie” albo „Zaplanuj etapy dla zlecenia 343”.</div>';
+  else if(lista.length && $h('haPusto')) $h('haPusto').remove();
+  let widok = false;
+  for(const m of lista){
+    const stary = box.querySelector('[data-id="'+m.id+'"]');
+    if(stary) stary.outerHTML = wiadomosc(m); else box.insertAdjacentHTML('beforeend', wiadomosc(m));
+    S.ostatni = Math.max(S.ostatni, Number(m.id));
+    if((m.akcje||[]).some(a=>a.typ==='widok')) widok = true;
+  }
+  if(naDole || odNowa) box.scrollTop = box.scrollHeight;
+  return widok;
+}
+async function odswiezCzat(calosc){
+  const r = await apiGet(API+'?akcja=stan&od='+(calosc?0:S.ostatni));
+  S.ja = r.ja; S.etapy = r.etapy; S.nazwyLicz = r.nazwy_licznikow;
+  const nowyWidok = dopisz(r.wiadomosci, calosc);
+  S.pracuje = !!r.pracuje;
+  $h('haPracuje').classList.toggle('on', S.pracuje || S.czekam);
+  if(S.pracuje && r.pracuje.kto) $h('haPracuje').textContent = 'AI pisze odpowiedź (dla: '+r.pracuje.kto+')…';
+  if(!S.pracuje && S.czekam && r.wiadomosci.some(m=>m.rola!=='user')) S.czekam = false;
+  liczniki(r.liczniki); pytania(r.pytania);
+  $h('haKoszt').textContent = 'API: '+usd(r.liczniki.koszt_api.miesiac)+' / '+usd(r.liczniki.koszt_api.pula)+' USD w tym mies.';
+  if(!r.klucz_api) $h('err').textContent = 'Brak klucza Claude API – czat nie odpowie.';
+  if(calosc || nowyWidok || !S.widok || r.widok.wersja !== S.widok.wersja){ S.widok = r.widok; zakladki(); await dane(); }
+  return r;
+}
+async function petla(){
+  clearTimeout(S.timer);
+  try{ await odswiezCzat(false); }catch(e){}
+  S.timer = setTimeout(petla, (S.pracuje||S.czekam) ? 2500 : 12000);
+}
+async function wyslij(){
+  const t = $h('haTekst').value.trim(); if(!t) return;
+  $h('haWyslij').disabled = true; $h('err').textContent='';
+  try{ await apiPost(API, {akcja:'wyslij', tresc:t}); $h('haTekst').value=''; S.czekam = true; await odswiezCzat(false); setTimeout(petla, 1500); }
+  catch(e){ $h('err').textContent = 'Nie wysłano: '+blad(e); }
+  $h('haWyslij').disabled = false; $h('haTekst').focus();
+}
+$h('haWyslij').onclick = wyslij;
+$h('haTekst').addEventListener('keydown', e=>{ if(e.key==='Enter' && !e.shiftKey && !e.isComposing){ e.preventDefault(); wyslij(); } });
+$h('haLista').addEventListener('click', async e=>{
+  const b = e.target.closest('button'); if(!b) return;
+  const [kl, akcja, pyt] = b.dataset.zatw ? ['zatw','zatwierdz',null] : b.dataset.odrz ? ['odrz','odrzuc',null] : b.dataset.cofnij ? ['cofnij','cofnij','Cofnąć tę zmianę?'] : [];
+  if(!akcja) return;
+  if(pyt && !confirm(pyt)) return;
+  const [msg, idx] = b.dataset[kl].split(':').map(Number);
+  b.disabled = true; $h('err').textContent='';
+  try{ await apiPost(API, {akcja, msg_id:msg, idx}); await odswiezCzat(true); }
+  catch(e){ $h('err').textContent = blad(e); b.disabled = false; }
+});
+
+// ── liczniki, pytania, dostawy ──
+function liczniki(l){
+  const cfg = (S.widok && S.widok.config.liczniki) || ['pytania','do_przypisania','dostawy_7dni','koszt_api'];
+  $h('haLicz').innerHTML = cfg.map(k=>{
+    if(k==='koszt_api'){ const c=l.koszt_api; return '<div class="'+(c.procent>=80?'alarm':'')+'" title="Wczoraj '+usd(c.wczoraj)+' USD · łącznie '+usd(c.lacznie)+' USD · prognoza na miesiąc '+usd(c.prognoza_miesiac)+' USD"><b>'+usd(c.miesiac)+' USD</b>'+esc(S.nazwyLicz[k]||k)+' ('+c.procent+'% z '+usd(c.pula)+')</div>'; }
+    return '<div class="'+((k==='pytania'||k==='do_przypisania')&&l[k]?'alarm':'')+'"><b>'+Number(l[k]||0)+'</b>'+esc(S.nazwyLicz[k]||k)+'</div>';
+  }).join('');
+}
+function pytania(lista){
+  $h('haPytania').innerHTML = lista.length ? lista.map(p=>'<div class="ha-pyt"><div>'+esc(p.tresc)+'</div><div class="ha-muted">'+esc(p.utworzono)+(p.do_kogo!=='obaj'?' · do: '+esc(p.do_kogo):'')+(p.zrodlo==='poczta'?' · z poczty':'')+'</div>'
+    + '<div class="op">'+(p.opcje||[]).map(o=>'<button class="btn" data-pyt="'+p.id+'" data-odp="'+esc(o)+'">'+esc(o)+'</button>').join('')
+    + '<button class="btn bt2" data-pyt="'+p.id+'" data-inna="1">Inna odpowiedź…</button><button class="btn bt2" data-pyt="'+p.id+'" data-anuluj="1" title="Zamknij bez odpowiedzi">✕</button></div></div>').join('')
+    : '<span class="ha-muted">Brak otwartych pytań.</span>';
+}
+$h('haPytania').addEventListener('click', async e=>{
+  const b = e.target.closest('button[data-pyt]'); if(!b) return;
+  const id = Number(b.dataset.pyt); $h('err').textContent='';
+  try{
+    if(b.dataset.anuluj){ if(!confirm('Zamknąć pytanie bez odpowiedzi?')) return; await apiPost(API,{akcja:'pytanie_anuluj', id}); }
+    else { const odp = b.dataset.inna ? prompt('Twoja odpowiedź:') : b.dataset.odp; if(!odp) return; b.disabled=true;
+      await apiPost(API,{akcja:'pytanie_odpowiedz', id, odpowiedz:odp}); S.czekam = !/^#\d+|nie dotyczy/i.test(odp) || !!b.dataset.inna; }
+    await odswiezCzat(false); dostawy(); if(S.czekam) setTimeout(petla, 1500);
+  }catch(err){ $h('err').textContent = blad(err); b.disabled=false; }
+});
+async function dostawy(){
+  try{ const r = await apiGet(API+'?akcja=dostawy&do_przypisania=1');
+    $h('haDost').innerHTML = r.dostawy.length ? '<table class="ha-t"><thead><tr><th>Mail</th><th>Dostawca</th><th>Co</th><th>Termin</th></tr></thead><tbody>'
+      + r.dostawy.map(d=>'<tr><td>'+esc(d.mail_data||'')+'<br><span class="ha-muted">'+esc((d.mail_temat||'').slice(0,80))+'</span></td><td>'+esc(d.dostawca||'')+'</td><td>'+esc((d.co||'').slice(0,160))+'</td><td>'+esc(krotka(d.termin_dostawy))+'</td></tr>').join('')
+      + '</tbody></table><div class="ha-muted" style="margin-top:4px">Przypisz odpowiadając na pytanie powyżej albo w czacie („dostawa #… należy do zlecenia …”).</div>' : '<span class="ha-muted">Wszystko przypisane.</span>';
+  }catch(e){ $h('haDost').textContent = blad(e); }
+}
+
+// ── widoki z konfiguracji ──
+function zakladki(){
+  const c = S.widok.config; if(!S.aktywny || !c.widoki.some(w=>w.id===S.aktywny)) S.aktywny = c.domyslny;
+  $h('haZakl').innerHTML = c.widoki.map(w=>'<button data-w="'+esc(w.id)+'" class="'+(w.id===S.aktywny?'on':'')+'">'+esc(w.tytul)+'</button>').join('')
+    + '<span class="nav"><button data-nav="-1" title="Wcześniej">◀</button><span id="haZakres"></span><button data-nav="1" title="Później">▶</button><button data-nav="0">Dziś</button>'
+    + (S.widok.wersja ? '<button data-cofw="1" title="Przywróć poprzedni wygląd (wersja '+S.widok.wersja+')">↶ wygląd</button>' : '') + '</span>';
+}
+$h('haZakl').addEventListener('click', async e=>{
+  const b = e.target.closest('button'); if(!b) return;
+  if(b.dataset.w){ S.aktywny = b.dataset.w; zakladki(); await dane(); return; }
+  if(b.dataset.cofw){ if(!confirm('Przywrócić poprzedni wygląd zakładki?')) return; try{ await apiPost(API,{akcja:'widok_cofnij'}); await odswiezCzat(true); }catch(err){ $h('err').textContent=blad(err); } return; }
+  if(b.dataset.nav!==undefined){ const n=Number(b.dataset.nav); S.od = n===0 ? poniedzialek(new Date()) : plus(S.od, 7*n*(akt().typ==='os'?2:1)); await dane(); }
+});
+function akt(){ return S.widok.config.widoki.find(w=>w.id===S.aktywny) || S.widok.config.widoki[0]; }
+async function dane(){
+  const w = akt(); let od = S.od, dni = 7;
+  if(w.typ==='os') dni = 7*(w.tygodni||8);
+  if(w.typ==='obciazenie'){ od = poniedzialek(new Date()); dni = 7*(w.tygodni||4); }
+  const doD = plus(od, dni-1);
+  $h('haZakres') && ($h('haZakres').textContent = krotka(ymd(od))+' – '+krotka(ymd(doD)));
+  try{
+    S.dane = await apiGet(API+'?akcja=dane&od='+ymd(od)+'&do='+ymd(doD)+'&tygodni='+(w.tygodni||4)+'&godzin_dzien='+(w.godzin_dzien||8));
+    ({tydzien:rysujTydzien, os:rysujOs, obciazenie:rysujObc})[w.typ](w, S.dane);
+  }catch(e){ $h('haWidok').innerHTML = '<div class="err">'+esc(blad(e))+'</div>'; }
+}
+function kolor(etap){ return (S.widok.config.kolory_etapow||{})[etap] || '#9ca3af'; }
+function legenda(){ return '<div class="ha-leg">'+Object.entries(S.etapy).map(([k,v])=>'<span style="--k:'+kolor(k)+'">'+esc(v)+'</span>').join('')+'</div>'; }
+function chipWpis(g){ return '<span class="ha-chip '+esc(g.tryb)+'" title="'+esc(g.note||'')+'">'+esc(TRYBY[g.tryb]||g.tryb)+(g.order_id?' #'+g.order_id+' '+esc(g.klient||''):'')+(Number(g.procent)!==100?' · '+Math.round(g.procent*8/100*10)/10+' h':'')+(g.note&&!g.order_id?' '+esc(g.note):'')+'</span>'; }
+function etapNaDzien(e, d){ const od=e.plan_od||e.plan_do, doo=e.plan_do||e.plan_od; return od && od<=d && d<=doo; }
+
+function rysujTydzien(w, D){
+  const dni = []; for(let i=0;i<7;i++){ const d=ymd(plus(new Date(D.od+'T12:00:00'),i)); const dw=new Date(d+'T12:00:00').getDay(); if(w.pokaz_weekend || (dw!==0&&dw!==6)) dni.push(d); }
+  const osoby = Object.fromEntries(D.osoby.map(o=>[Number(o.id), o]));
+  let graf = D.grafik; if((w.tylko_tryby||[]).length) graf = graf.filter(g=>w.tylko_tryby.includes(g.tryb) || w.tylko_tryby.includes(TRYBY[g.tryb]));
+  let wiersze = [];
+  if(w.grupuj==='ekipa'){
+    const wEkipie = new Set();
+    for(const e of D.ekipy){ e.czlonkowie.forEach(u=>wEkipie.add(u)); wiersze.push({n:e.nazwa, k:e.kolor, f:g=>e.czlonkowie.includes(Number(g.user_id)), osobowe:true}); }
+    wiersze.push({n:'Bez ekipy', f:g=>!wEkipie.has(Number(g.user_id)), osobowe:true});
+  } else if(w.grupuj==='tryb'){
+    wiersze = [{n:'Stolarnia', f:g=>g.tryb==='workshop', osobowe:true},{n:'Montaże', f:g=>g.tryb==='install', osobowe:true},{n:'Nieobecni', f:g=>['leave','day_off','sick'].includes(g.tryb), osobowe:true},{n:'Inne', f:g=>g.tryb==='custom'||!TRYBY[g.tryb], osobowe:true}];
+  } else {
+    const ids = [...new Set(graf.map(g=>Number(g.user_id)))].sort((a,b)=>String(osoby[a]?.full_name||'').localeCompare(String(osoby[b]?.full_name||''),'pl'));
+    wiersze = ids.map(id=>({n:osoby[id]?.full_name||('#'+id), f:g=>Number(g.user_id)===id}));
+  }
+  let h = '<table class="ha-t"><thead><tr><th></th>'+dni.map(d=>'<th class="'+(d===DZIS?'dzis':'')+'">'+krotka(d)+'</th>').join('')+'</tr></thead><tbody>';
+  for(const r of wiersze){
+    const kom = dni.map(d=>{ const g=graf.filter(x=>x.data===d && r.f(x)); return '<td class="'+(d===DZIS?'dzis':'')+'">'+g.map(x=>(r.osobowe?'<span class="ha-muted" style="font-size:11px">'+esc((osoby[Number(x.user_id)]?.full_name||'').split(' ')[0])+'</span>':'')+chipWpis(x)).join('')+'</td>'; });
+    if(kom.every(k=>k.endsWith('"></td>')||k.endsWith('></td>')) && r.osobowe && !graf.some(r.f)) continue;
+    h += '<tr><th style="white-space:normal">'+(r.k?'<span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:'+esc(r.k)+';margin-right:4px"></span>':'')+esc(r.n)+'</th>'+kom.join('')+'</tr>';
+  }
+  if(w.pokaz_etapy!==false) h += '<tr><th>Etapy zleceń</th>'+dni.map(d=>'<td class="'+(d===DZIS?'dzis':'')+'">'+D.etapy.filter(e=>etapNaDzien(e,d)).map(e=>'<span class="ha-chip" style="border-left-color:'+kolor(e.etap)+'">#'+e.zamowienie_id+' '+esc(e.klient)+' – '+esc(S.etapy[e.etap]||e.etap)+(e.status==='zrobiony'?' ✔':'')+'</span>').join('')+'</td>').join('')+'</tr>';
+  h += '<tr><th>Montaż (termin w zam.)</th>'+dni.map(d=>'<td class="'+(d===DZIS?'dzis':'')+'">'+D.zamowienia.filter(z=>z.montaz===d).map(z=>'<span class="ha-chip install">#'+z.id+' '+esc(z.klient)+(z.miasto?', '+esc(z.miasto):'')+'</span>').join('')+'</td>').join('')+'</tr>';
+  if(w.pokaz_dostawy!==false) h += '<tr><th>Dostawy</th>'+dni.map(d=>'<td class="'+(d===DZIS?'dzis':'')+'">'+D.dostawy.filter(x=>x.termin_dostawy===d).map(x=>'<span class="ha-chip" style="border-left-color:'+kolor('dostawa')+'">🚚 '+esc(x.dostawca||'?')+(x.zamowienie_id?' → #'+x.zamowienie_id:' (nieprzypisana)')+'</span>').join('')+'</td>').join('')+'</tr>';
+  $h('haWidok').innerHTML = h+'</tbody></table>'+legenda();
+}
+
+function rysujOs(w, D){
+  const dni=[]; for(let d=new Date(D.od+'T12:00:00'); ymd(d)<=D.do; d=plus(d,1)) dni.push(ymd(d));
+  let zam = D.zamowienia.map(z=>({...z, et:D.etapy.filter(e=>Number(e.zamowienie_id)===Number(z.id))}));
+  if(w.tylko_z_etapami) zam = zam.filter(z=>z.et.length);
+  if((w.ukryj_statusy||[]).length) zam = zam.filter(z=>!w.ukryj_statusy.includes(z.status));
+  const start = z => (z.et.map(e=>e.plan_od||e.plan_do).filter(Boolean).sort()[0]) || z.montaz || '9999';
+  const sort = {montaz:(a,b)=>String(a.montaz||'9999').localeCompare(String(b.montaz||'9999')), klient:(a,b)=>a.klient.localeCompare(b.klient,'pl'), numer:(a,b)=>a.id-b.id, start:(a,b)=>start(a).localeCompare(start(b))}[w.sortuj||'montaz'];
+  zam.sort(sort);
+  const grupy = w.grupuj==='status' ? [...new Set(zam.map(z=>z.status||'—'))] : w.grupuj==='osoba_rozpisujaca' ? [...new Set(zam.map(z=>z.rozpisuje||'—'))] : [null];
+  const naglMies = dni.map((d,i)=>(i===0||d.slice(8)==='01')?'<th colspan="1" style="font-size:10px;padding:2px">'+d.slice(8)+'.'+d.slice(5,7)+'</th>':'<th style="font-size:10px;padding:2px;color:var(--faint)">'+(new Date(d+'T12:00:00').getDay()===1?d.slice(8):'')+'</th>').join('');
+  let h = '<table class="ha-t ha-gantt"><thead><tr><th>Zlecenie</th>'+naglMies+'</tr></thead><tbody>';
+  for(const g of grupy){
+    const lista = g===null ? zam : zam.filter(z=>(w.grupuj==='status'?(z.status||'—'):(z.rozpisuje||'—'))===g);
+    if(g!==null) h += '<tr><th colspan="'+(dni.length+1)+'" style="text-align:left">'+esc(g)+' ('+lista.length+')</th></tr>';
+    for(const z of lista){
+      h += '<tr><td class="nazwa" title="'+esc(z.przedmiot||'')+'"><b>#'+z.id+'</b> '+esc(z.klient)+(z.status?' <span class="ha-muted">· '+esc(z.status)+'</span>':'')+'</td>';
+      for(const d of dni){
+        const dw = new Date(d+'T12:00:00').getDay(); const e = z.et.find(x=>etapNaDzien(x,d));
+        const mk = z.montaz===d ? '◆' : (z.pomiar===d ? '◇' : '');
+        h += '<td class="d'+(dw===0||dw===6?' we':'')+(d===DZIS?' dzis':'')+'" title="'+krotka(d)+(e?' – '+esc(S.etapy[e.etap]):'')+(mk==='◆'?' – montaż (termin w zamówieniu)':'')+'">'+(e?'<div class="bar" style="background:'+kolor(e.etap)+(e.status==='zrobiony'?';opacity:.45':'')+'"></div>':'')+(mk?'<div class="mk">'+mk+'</div>':'')+'</td>';
+      }
+      h += '</tr>';
+    }
+  }
+  if(!zam.length) h += '<tr><td colspan="'+(dni.length+1)+'" class="ha-muted">Brak zleceń z montażem albo etapami w tym okresie.</td></tr>';
+  $h('haWidok').innerHTML = h+'</tbody></table>'+legenda()+'<div class="ha-muted">◆ termin montażu z zamówienia · ◇ termin pomiaru · paski – etapy z Harmonogramu AI</div>';
+}
+
+function rysujObc(w, D){
+  const O = D.obciazenie; const pas = (p,d) => { const proc = d>0 ? Math.min(100, p/d*100) : (p>0?100:0); return '<div class="pas"><i class="'+(p>d?'za':'')+'" style="width:'+proc+'%"></i></div>'; };
+  let h = '<table class="ha-t ha-obc"><thead><tr><th>Tydzień</th><th>Stolarnia: potrzebne / dostępne</th><th>Montaże: potrzebne / dostępne</th><th>Etapy bez godzin</th></tr></thead><tbody>';
+  for(const t of O.tygodnie){
+    const kom = k => '<td><b>'+t.potrzebne[k]+' h</b> / '+t.dostepne[k]+' h <span class="ha-muted">('+t.osoby[k]+' os.)</span>'+pas(t.potrzebne[k], t.dostepne[k])+(t.potrzebne[k]>t.dostepne[k]?'<div style="color:#f87171;font-size:12px">brakuje '+Math.round((t.potrzebne[k]-t.dostepne[k])*10)/10+' h</div>':'')+'</td>';
+    h += '<tr><th>'+krotka(t.od)+' – '+krotka(t.do)+'</th>'+kom('warsztat')+kom('montaz')+'<td>'+(t.etapy_bez_godzin||'—')+'</td></tr>';
+  }
+  $h('haWidok').innerHTML = h+'</tbody></table><div class="ha-muted" style="margin-top:6px">'+esc(O.uwaga)+' Godzin na dzień: '+O.godzin_dzien+'.</div>';
+}
+
+document.addEventListener('DOMContentLoaded', async ()=>{
+  try{ await odswiezCzat(true); dostawy(); S.timer = setTimeout(petla, 12000); }
+  catch(e){ const m = blad(e); $h('err').textContent = /forbidden|tylko dla/i.test(m) ? 'Harmonogram AI jest dostępny tylko dla Kamila i Daniela.' : m; $h('haLista').innerHTML=''; $h('haWidok').innerHTML=''; }
+});
+</script>
+</body></html>

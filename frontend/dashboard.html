@@ -101,6 +101,13 @@
   <div class="content">
     <div id="appTopbar" data-title="Dashboard" data-subtitle="Panel zamówień"></div>
     <main class="main">
+      <a href="harmonogram_ai.html" class="card" id="dashApiKoszt" style="display:none;margin-bottom:14px;text-decoration:none;color:inherit;box-shadow:0 8px 24px rgba(0,0,0,.16)">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+          <div><div style="font-size:12.5px;color:var(--muted)">API Claude (Harmonogram AI) – wydane w tym miesiącu</div><div style="font-size:22px;font-weight:700" id="dashApiMies">—</div></div>
+          <div style="font-size:12.5px;color:var(--muted);text-align:right" id="dashApiReszta"></div>
+        </div>
+        <div style="height:8px;border-radius:4px;background:var(--field);overflow:hidden;margin-top:8px"><i id="dashApiPas" style="display:block;height:100%;width:0;background:var(--accent)"></i></div>
+      </a>
       <div id="dashGrid" class="dash-grid"></div>
 
       <div class="grid dash-section" style="display:grid;grid-template-columns:1.35fr 1fr;gap:14px">
@@ -247,6 +254,19 @@ function renderBossTasks(stats, caps){
   document.getElementById('payments6Body').innerHTML = '<tr><td colspan="2" class="muted-empty">Nie udało się wczytać danych dashboardu</td></tr>';
   document.getElementById('statusBody').innerHTML = '<tr><td colspan="2" class="muted-empty">Nie udało się wczytać danych dashboardu</td></tr>';
 });
+
+// kafelek kosztów API Claude – tylko dla osób z HARMONOGRAM_KOSZTY_DLA (Kamil), 2026-12-20
+(async function(){
+  try{
+    const sc = await apiGet('session_check.php'); if(!sc?.caps?.koszty_api) return;
+    const r = await apiGet('harmonogram.php?akcja=koszty'); const k = r.koszty;
+    const f = v => Number(v||0).toLocaleString('pl-PL',{minimumFractionDigits:2,maximumFractionDigits:2});
+    document.getElementById('dashApiMies').textContent = f(k.miesiac)+' USD z '+f(k.pula)+' USD ('+k.procent+'%)';
+    document.getElementById('dashApiReszta').innerHTML = 'wczoraj '+f(k.wczoraj)+' USD · dziś '+f(k.dzis)+' USD<br>łącznie '+f(k.lacznie)+' USD · prognoza na miesiąc '+f(k.prognoza_miesiac)+' USD';
+    const p = document.getElementById('dashApiPas'); p.style.width = Math.min(100,k.procent)+'%'; if(k.procent>=80) p.style.background='#f87171';
+    document.getElementById('dashApiKoszt').style.display = 'block';
+  }catch(e){}
+})();
 </script>
 </body>
 </html>

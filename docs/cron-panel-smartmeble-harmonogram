@@ -1,0 +1,4 @@
+# Panel Smartmeble – Harmonogram AI: odczyt skrzynki zamowienia@ (tylko odczyt) co 5 min i raport poranny 7:00 pn–pt.
+# Zgoda Kamila 2026-12-19/20. Skrypt: backend/cli/harmonogram.php. Log: /var/log/panel-smartmeble-harmonogram.log
+*/5 * * * * panel php /var/www/panel.smartmeble.pl/public_html/backend/cli/harmonogram.php poczta >> /var/log/panel-smartmeble-harmonogram.log 2>&1
+0 7 * * 1-5 panel php /var/www/panel.smartmeble.pl/public_html/backend/cli/harmonogram.php raport >> /var/log/panel-smartmeble-harmonogram.log 2>&1
