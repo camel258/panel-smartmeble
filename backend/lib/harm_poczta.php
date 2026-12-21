@@ -217,8 +217,9 @@ function harm_poczta_mail(PDO $pdo, HarmImap $im, string $folder, int $uid, arra
     $stat['do_przypisania']++;
     $opcje = [];
     foreach (array_slice((array)$a['kandydaci'], 0, 4) as $k) { try { $z = mcp_zamowienie($pdo, (int)$k['zamowienie_id']); $opcje[] = '#' . (int)$k['zamowienie_id'] . ' ' . $z['klient']; } catch (Throwable $e) {} }
-    $opcje[] = 'Nie dotyczy zlecenia';
-    harm_pytanie_dodaj($pdo, 'Do którego zlecenia należy mail ' . $opisMaila . '? ' . $a['streszczenie'], null, $opcje, 'obaj', 'poczta', $dId);
+    // pytanie tylko gdy AI ma kandydatów – reszta zostaje na liście „do przypisania” (bez zasypywania pytaniami)
+    if ($opcje) { $opcje[] = 'Nie dotyczy zlecenia';
+    harm_pytanie_dodaj($pdo, 'Do którego zlecenia należy mail ' . $opisMaila . '? ' . $a['streszczenie'], null, $opcje, 'obaj', 'poczta', $dId); }
   } elseif (in_array($a['typ'], ['potwierdzenie', 'termin_dostawy', 'zmiana_terminu'], true) && $termin) {
     $z = mcp_zamowienie($pdo, (int)$oid);
     harm_pytanie_dodaj($pdo, 'Dostawa do #' . $oid . ' ' . $z['klient'] . ' (' . ($a['dostawca'] ?: 'dostawca') . ') potwierdzona na ' . date('d.m', strtotime($termin)) . '. Co dalej – zaplanować rozkrój/produkcję?', (int)$oid,
