@@ -89,8 +89,9 @@ try{
     $st = $pdo->prepare("SELECT COUNT(*) FROM orders o WHERE COALESCE(o.is_deleted,0)=0 AND COALESCE(o.is_finished,0)=0 AND COALESCE(o.install_date_new, o.install_date) >= ? AND COALESCE(o.install_date_new, o.install_date) < ?");
     $st->execute([$weekStart, $weekEndExclusive]);
     $stats['installs_week'] = (int)$st->fetchColumn();
-    for($i=5; $i>=0; $i--){
-        $mStart = date('Y-m-01', strtotime("-{$i} months"));
+    // sprzedaż i nowe zamówienia z ostatnich 12 miesięcy (Kamil 2026-12-22; klucz sales_6m zostaje dla zgodności)
+    for($i=11; $i>=0; $i--){
+        $mStart = date('Y-m-01', strtotime(date('Y-m-01') . " -{$i} months"));
         $mNext = date('Y-m-01', strtotime($mStart . ' +1 month'));
         $label = date('m.Y', strtotime($mStart));
         $st = $pdo->prepare("SELECT COUNT(*) AS cnt, COALESCE(SUM($salesExpr),0) AS sales FROM orders o $salesJoin WHERE COALESCE(o.is_deleted,0)=0 AND o.contract_date >= ? AND o.contract_date < ?");
@@ -99,8 +100,15 @@ try{
         $cnt = (int)($row['cnt'] ?? 0);
         $sales = safe_money_dashboard($row['sales'] ?? 0);
         $stats['sales_6m'][] = ['month'=>$label,'label'=>$label,'month_label'=>$label,'orders'=>$cnt,'orders_count'=>$cnt,'new_orders'=>$cnt,'sales'=>$sales,'sales_amount'=>$sales];
-        if($hasPayments){
-            $st = $pdo->prepare("SELECT COALESCE(SUM(amount),0) FROM order_payments WHERE pay_date >= ? AND pay_date < ?");
+    }
+    // wpłaty z ostatnich 18 miesięcy (Kamil 2026-12-22; klucz payments_6m zostaje dla zgodności z frontendem)
+    if($hasPayments){
+        $st = $pdo->prepare("SELECT COALESCE(SUM(amount),0) FROM order_payments WHERE pay_date >= ? AND pay_date < ?");
+        $baza = date('Y-m-01');
+        for($i=17; $i>=0; $i--){
+            $mStart = date('Y-m-01', strtotime($baza . " -{$i} months"));
+            $mNext = date('Y-m-01', strtotime($mStart . ' +1 month'));
+            $label = date('m.Y', strtotime($mStart));
             $st->execute([$mStart, $mNext]);
             $payments = safe_money_dashboard($st->fetchColumn());
             $stats['payments_6m'][] = ['month'=>$label,'label'=>$label,'month_label'=>$label,'payments'=>$payments,'payments_amount'=>$payments];
