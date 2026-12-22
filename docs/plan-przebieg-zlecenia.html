@@ -257,17 +257,19 @@ table.t th{font-size:13px;color:var(--mute);font-weight:600}
 <h3>Harmonogram oklejania</h3>
 <p>AI układa kolejkę: zlecenia pocięte, posortowane według terminu M-7, z szacowanym czasem (z norm i z dotychczasowych „zaczynam/skończone”). Daniel przesuwa kolejność palcem lub w panelu, a Wadim zawsze widzi aktualną wersję. Po kilku tygodniach wiadomo, ile naprawdę trwa oklejenie kuchni, więc terminy przestają być zgadywane.</p>
 <h3>To samo dla CNC i lakierni</h3>
-<p><b>CNC:</b> jeśli plik Bartka zawiera plan cięcia (co i kiedy), panel go wczyta, a Bartkowi wystarczy odhaczyć „pocięte” na tym samym tablecie albo przez WhatsApp. <b>Lakiernia:</b> taka sama kolejka z etapami podkład → szlif → lakier → gotowe, bo fronty lakierowane mają kilka dni pracy.</p>
+<p><b>CNC:</b> Bartek prowadzi plik z rozpiską pracy cięcia na CNC (link dośle Kamil). Panel będzie go czytał, więc na karcie zamówienia pojawi się planowany dzień cięcia. Bartkowi wystarczy odhaczyć „pocięte” przy maszynie albo przez WhatsApp.</p>
+<p><b>Lakiernia (Witali, Grzegorz, Olek i inni):</b> drugi ekran i własna kolejka z etapami. Fronty, które czekają na wyschnięcie, pokazują się z godziną, o której będzie można przejść do kolejnego etapu.</p>
+<div class="pipe" style="margin:6px 0 14px"><div class="ok">CNC – MDF</div><div class="ok">szlif</div><div class="ok">podkład</div><div class="due">schnięcie</div><div>lakier</div><div>schnięcie</div><div>polerowanie (połysk)</div><div>kontrola jakości / poprawki</div><div>pakowanie</div></div>
 <h3>Sprzęt: tablet czy Raspberry Pi z monitorem dotykowym?</h3>
 <table class="t">
-<tr><th></th><th>Tablet Android 10–11"</th><th>Raspberry Pi 5 + monitor dotykowy 15–16"</th></tr>
-<tr><td>Koszt (szacunek)</td><td>ok. 700–1000 zł z etui i uchwytem</td><td>ok. 1200–1800 zł z obudową, zasilaczem i uchwytem VESA</td></tr>
-<tr><td>Ekran</td><td>mniejszy, ale wystarczy</td><td>duży, czytelny z odległości, przyciski w rękawicach</td></tr>
-<tr><td>Zdjęcie „Problem”</td><td>wbudowany aparat</td><td>brak aparatu; zdjęcie robi się telefonem i wysyła na WhatsApp</td></tr>
-<tr><td>Montaż i trwałość</td><td>łatwo zginie lub spadnie; bateria</td><td>przykręcony na stałe, z prądu, odporny na pył po zamknięciu w obudowie</td></tr>
-<tr><td>Uruchomienie</td><td>w 10 minut</td><td>przygotuję obraz karty SD z trybem kiosku (sam włącza stronę po prądzie)</td></tr>
+<tr><th></th><th>Stary komputer + monitor dotykowy</th><th>Raspberry Pi 5 + monitor dotykowy 15–16"</th></tr>
+<tr><td>Koszt (szacunek)</td><td>tylko monitor dotykowy, ok. 700–1200 zł</td><td>ok. 1200–1800 zł z obudową i uchwytem</td></tr>
+<tr><td>Kurz</td><td>wentylatory zasysają pył; komputer najlepiej w szafce obok, a przy maszynie tylko monitor na kablu</td><td>bez wentylatora albo z małym, łatwo go zamknąć w obudowie</td></tr>
+<tr><td>Prąd i hałas</td><td>pobiera więcej, ale przy jednym stanowisku to bez znaczenia</td><td>pobiera kilka watów</td></tr>
+<tr><td>Uruchomienie</td><td>przeglądarka w trybie kiosku, start ze strony panelu po włączeniu; wyłączone usypianie i wymuszone restarty po aktualizacjach</td><td>przygotuję gotową kartę pamięci z trybem kiosku</td></tr>
+<tr><td>Internet</td><td colspan="2">kabel (najpewniej) albo Wi-Fi, które przy oklejarce jest</td></tr>
 </table>
-<p class="note">Moja rekomendacja: przy maszynie, która stoi w jednym miejscu, lepszy jest <b>Raspberry Pi z monitorem przykręconym na stałe</b>: nie ginie, nie rozładowuje się i jest czytelny z daleka. Zdjęcia problemów i tak najłatwiej robić telefonem. Do szybkiego startu (C1) wystarczy dowolny tablet lub stary laptop, bo to zwykła strona panelu.</p>
+<p class="note"><b>Decyzja:</b> zaczynamy od starego komputera i dokupujemy tylko monitor dotykowy (podłączany przez USB i HDMI, dotyk działa bez sterowników). Jeśli komputer zacznie zawodzić od pyłu, zamienimy go na Raspberry Pi, a monitor zostanie. Zdjęcia problemów najprościej robić telefonem i wysyłać na WhatsApp.</p>
 </div>
 <div>
 <div class="card" style="max-width:520px;margin-top:6px">
@@ -327,9 +329,9 @@ table.t th{font-size:13px;color:var(--mute);font-weight:600}
 <div class="in">
 <h2>8 pytań przed startem</h2>
 <ol class="qs">
-<li><b>Ekran przy oklejarce:</b> Raspberry Pi z monitorem dotykowym (moja rekomendacja) czy tablet? Czy przy oklejarce jest Wi-Fi albo gniazdko sieciowe?</li>
-<li><b>Plik Bartka:</b> co w nim jest i gdzie leży (Excel na dysku, wydruk, program CNC)? Czy ma daty, kiedy co będzie cięte? Wystarczy jeden przykładowy plik albo zdjęcie.</li>
-<li><b>Lakiernia:</b> kto tam pracuje, jakie są etapy (podkład, szlif, lakier, ile dni schnięcia) i czy fronty tnie Bartek na CNC?</li>
+<li><b>Ekran przy oklejarce:</b> ustalone: stary komputer + monitor dotykowy, internet kablem lub przez Wi-Fi. Jaki system ma ten komputer (Windows czy coś innego)?</li>
+<li><b>Plik Bartka:</b> rozpiska pracy cięcia na CNC, a Kamil dośle link. Czy plik jest w Google (Arkusze/Dysk), czy np. w OneDrive? Od tego zależy, czy panel może go czytać sam co kilka minut.</li>
+<li><b>Lakiernia:</b> ile dni trwa typowo cały cykl dla frontów matowych, a ile dla połysku? Od tego zależy, kiedy MDF musi być wycięty (pewnie wcześniej niż płyty, np. M-21). Skład zespołu potwierdzi Daniel.</li>
 <li><b>Eksport z Corpusa:</b> prośba wysłana do Gienka 22.12 (stolarz@). Pliki ma przesłać Kamilowi.</li>
 <li><b>Pytania z umowy:</b> czy podpisujący ma dostawać je w panelu z mailem (moja propozycja), czy na WhatsApp? Do klienta AI nie pisze samo: prośbę do klienta wysyła podpisujący jednym kliknięciem.</li>
 <li><b>Pomiar:</b> zostawiamy go jako krok 2 przed rozpiską? Jeśli tak, do kiedy powinien być zrobiony (np. M-28)?</li>
@@ -369,7 +371,7 @@ const steps=[
  ['Dostawa','AI z maili + kto przyjmuje','wszystkie płyty i okucia na miejscu; fronty i blaty wg terminu','M-14','nowe – z listy materiałów'],
  ['Cięcie CNC','Bartek','pocięte; plan cięcia z pliku Bartka albo z ekranu przy maszynie','M-10','plyty_ciete'],
  ['Oklejanie','Wadim, Boiko','na tablecie: „zaczynam” i „skończone” przy każdym zleceniu','M-7','plyty_oklejone'],
- ['Lakiernia (fronty)','lakiernia','fronty pocięte, polakierowane i gotowe; harmonogram lakierni jak dla oklejania','M-7','fronty (dziś tylko „zamówione”)'],
+ ['Lakiernia (fronty)','Witali (organizacja, polerowanie), Grzegorz, Olek','CNC MDF → szlif → podkład → schnięcie → lakier → schnięcie → polerowanie (połysk) → kontrola → pakowanie','M-7','fronty (dziś tylko „zamówione”)'],
  ['Skręcanie','ekipa warsztatowa lub monterzy (przydziela Daniel)','skręcone i gotowe do transportu','M-1','zamontowane_warsztat, gotowe_transport'],
  ['Montaż i odbiór','ekipa montażowa, potem Daniel','raporty z WhatsApp → 100%, lista do dorobienia pusta, klient odebrał','M → odbiór','w_trakcie_montazu + Poprawki']
 ];
@@ -417,7 +419,7 @@ const roles=[
  ['Zamówienia','Dominika',['Pozycje do zamówienia pogrupowane wg dostawcy','Dostawy bez potwierdzenia terminu','Dostawy zagrażające M-14']],
  ['CNC','Bartek',['Jego plik z planem cięcia wczytany do panelu','Pocięte: ekran przy maszynie, przycisk lub WhatsApp „pocięte Nowak”']],
  ['Oklejarka','Wadim i Boiko (lub zastępstwo)',['Ekran przypisany do maszyny: kolejka na dziś i jutro','Zaczynam / Skończone / Problem']],
- ['Lakiernia','osoby z lakierni',['Kolejka frontów według terminu M-7','Etapy: podkład, szlif, lakier, gotowe']],
+ ['Lakiernia','Witali, Grzegorz, Olek',['Ekran lakierni: kolejka frontów z etapami','Czasy schnięcia: kiedy można dalej']],
  ['Warsztat','ekipy: Janek, Krzysiek, Mykola i inni',['Co skręcać, według grafiku Daniela','Braki zgłaszane na WhatsApp → lista do dorobienia']],
  ['Montaż','ekipy montażowe',['Grafik i adres na jutro','Raport głosówką, tekstem lub zdjęciem (działa)']],
  ['Kierownik produkcji','Daniel',['Tablica nadchodzących zleceń','Alerty o zagrożonych montażach','Grafik i przydział ekip (jak dziś)']],
