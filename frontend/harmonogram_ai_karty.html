@@ -1,0 +1,156 @@
+<!doctype html><html lang="pl"><head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Harmonogram AI – do załatwienia – Smart Meble</title>
+<link rel="icon" href="assets/img/favicon.ico">
+<link rel="stylesheet" href="assets/css/theme_v17.css"/>
+<style>
+.hk-gora{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.hk-gora a.wroc{color:var(--accent);text-decoration:none;margin-right:8px;font-size:14px}
+.hk-zakl button{background:transparent;color:var(--text);border:1px solid var(--border);padding:7px 14px;border-radius:10px;cursor:pointer;font-size:14px}
+.hk-zakl button.on{background:var(--accent);color:var(--accent-contrast);border-color:var(--accent)}
+.hk-zakl button .n{display:inline-block;min-width:20px;padding:0 6px;margin-left:6px;border-radius:10px;background:#f87171;color:#fff;font-size:12px;font-weight:700;text-align:center}
+.hk-zakl button.zatw .n{background:#f59e0b}
+.hk-zakl button .n.zero{background:var(--field);color:var(--muted)}
+.hk-el{border:1px solid var(--border);border-radius:12px;padding:12px 14px;margin:10px 0;background:var(--card);font-size:14px;line-height:1.5}
+.hk-el.sug{border-left:5px solid #f59e0b}.hk-el.zm{border-left:5px solid #60a5fa}.hk-el.prop{border-left:5px solid var(--accent)}
+.hk-el h4{margin:0 0 4px;font-size:15px}
+.hk-el .meta{color:var(--muted);font-size:12.5px;margin-bottom:6px}
+.hk-el ul{margin:4px 0 8px;padding-left:20px;max-height:340px;overflow:auto}
+.hk-el .przyc{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+.hk-el .przyc button{padding:6px 12px;font-size:13px;border-radius:9px}
+.hk-el textarea{width:100%;min-height:52px;font:inherit;margin-top:8px;resize:vertical}
+.hk-etyk{display:inline-block;font-size:11.5px;font-weight:700;padding:1px 8px;border-radius:8px;margin-right:6px;vertical-align:1px}
+.hk-etyk.sug{background:rgba(245,158,11,.18);color:#f59e0b}.hk-etyk.zm{background:rgba(96,165,250,.18);color:#60a5fa}.hk-etyk.prop{background:rgba(183,211,49,.18);color:var(--accent)}
+.hk-mail .co{font-weight:600}
+.hk-mail .szuk{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.hk-mail .szuk input{flex:1;min-width:200px}
+.hk-wyniki button{display:block;width:100%;text-align:left;margin:3px 0;background:var(--field);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:6px 10px;cursor:pointer;font-size:13px}
+.hk-wyniki button:hover{border-color:var(--accent)}
+.hk-muted{color:var(--muted);font-size:13px}
+.bt2{background:transparent;color:var(--text);border:1px solid var(--border)}
+.hk-filtr{margin:4px 0 8px;max-width:420px}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar"><div class="brand"></div><nav></nav></aside>
+  <div class="content">
+    <div id="appTopbar" data-title="Harmonogram AI – do załatwienia" data-subtitle="Decyzje Kamila, pytania od AI i maile do przypisania"></div>
+    <main class="main">
+      <div id="err" class="err" style="margin-bottom:10px"></div>
+      <div class="hk-gora"><a class="wroc" href="harmonogram_ai.html">← Wróć do czatu</a><span class="hk-zakl" id="hkZakl"></span></div>
+      <div id="hkTresc"><div class="hk-muted">Ładowanie…</div></div>
+    </main>
+  </div>
+</div>
+<script src="config.js"></script>
+<script src="assets/js/menu.js"></script>
+<script src="assets/js/topbar.js"></script>
+<script>
+const $h = id => document.getElementById(id);
+const esc = v => String(v==null?'':v).replace(/[&<>"']/g, s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[s]));
+function blad(e){ let m=String(e&&e.message||e); try{ const j=JSON.parse(m); m=j.details||j.error||m; }catch(_){} return m; }
+const API = 'harmonogram.php';
+const ZAKL = [['zatwierdz','Do zatwierdzenia przez Kamila','do_zatwierdzenia'],['pytania','Pytania od AI','pytania'],['maile','Maile do przypisania','maile']];
+let D = null, akt = (location.hash||'').slice(1) || 'zatwierdz', filtr = '';
+if(!ZAKL.some(z=>z[0]===akt)) akt = 'zatwierdz';
+
+async function laduj(){
+  try{ D = await apiGet(API+'?akcja=karty'); $h('err').textContent=''; rysuj(); }
+  catch(e){ const m = blad(e); $h('err').textContent = /forbidden|tylko dla/i.test(m) ? 'Harmonogram AI jest dostępny tylko dla Kamila i Daniela.' : m; $h('hkTresc').innerHTML=''; }
+}
+function rysuj(){
+  $h('hkZakl').innerHTML = ZAKL.map(([id,nazwa,k])=>{ const n=(D[k]||[]).length;
+    return '<button data-z="'+id+'" class="'+(id===akt?'on ':'')+(id==='zatwierdz'?'zatw':'')+'">'+esc(nazwa)+'<span class="n'+(n?'':' zero')+'">'+n+'</span></button>'; }).join(' ');
+  ({zatwierdz:rysujZatw, pytania:rysujPyt, maile:rysujMaile})[akt]();
+}
+$h('hkZakl').addEventListener('click', e=>{ const b=e.target.closest('button[data-z]'); if(!b) return; akt=b.dataset.z; history.replaceState(null,'','#'+akt); rysuj(); });
+window.addEventListener('hashchange', ()=>{ const h=location.hash.slice(1); if(ZAKL.some(z=>z[0]===h)){ akt=h; rysuj(); } });
+
+// ── do zatwierdzenia przez Kamila ──
+const ETYK = {propozycja:['prop','Zmiana danych'], sugestia:['sug','Sugestia AI'], zmiana:['zm','Modernizacja / zmiana w systemie']};
+function rysujZatw(){
+  const L = D.do_zatwierdzenia||[], kamil = D.ja.zatwierdza;
+  let h = '<div class="hk-muted">Tu trafia wszystko, czego AI nie robi samo: modernizacje panelu, sugestie AI i zmiany danych wymagające decyzji Kamila. Możesz zdecydować tutaj albo napisać w czacie.'+(kamil?'':' <b>Decyduje Kamil</b> – możesz dopisać komentarz.')+'</div>';
+  if(!L.length) h += '<div class="hk-el">✔ Nic nie czeka na decyzję.</div>';
+  for(const z of L){
+    const [kl, nazwa] = ETYK[z.rodzaj]; const klucz = z.rodzaj==='propozycja' ? 'p:'+z.msg_id+':'+z.idx : 'z:'+z.id;
+    h += '<div class="hk-el '+kl+'" data-k="'+klucz+'"><h4><span class="hk-etyk '+kl+'">'+nazwa+'</span>'+esc(z.tytul)+'</h4>'
+      + '<div class="meta">'+esc(z.kiedy)+(z.kto?' · '+esc(z.kto):'')+(z.priorytet&&z.priorytet!=='sredni'?' · priorytet: '+esc(z.priorytet):'')+'</div>'
+      + (z.opis?'<div>'+esc(z.opis).replace(/\n/g,'<br>')+'</div>':'')
+      + (z.uzasadnienie?'<div class="hk-muted" style="margin-top:4px"><b>Dlaczego:</b> '+esc(z.uzasadnienie)+'</div>':'')
+      + (z.przyklad?'<div class="hk-muted"><b>Przykład:</b> '+esc(z.przyklad)+'</div>':'')
+      + ((z.zmiany||[]).length?'<ul>'+z.zmiany.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'')
+      + '<textarea class="input" placeholder="'+(kamil?'Komentarz do decyzji (opcjonalnie) – AI go przeczyta':'Komentarz dla Kamila i AI')+'"></textarea>'
+      + '<div class="przyc">'+(kamil?'<button class="btn" data-d="tak">✔ Akceptuję</button><button class="btn bt2" data-d="nie">✘ Odrzucam</button>':'')
+      + '<button class="btn bt2" data-d="kom">Wyślij sam komentarz do czatu</button></div></div>';
+  }
+  $h('hkTresc').innerHTML = h;
+}
+async function decyzja(el, d){
+  const k = el.dataset.k, kom = el.querySelector('textarea').value.trim(), z = (D.do_zatwierdzenia||[]).find(x=>(x.rodzaj==='propozycja'?'p:'+x.msg_id+':'+x.idx:'z:'+x.id)===k);
+  if(d==='kom'){ if(!kom) return alert('Wpisz komentarz.'); await apiPost(API,{akcja:'wyslij', tresc:'W sprawie „'+z.tytul+'”: '+kom}); return; }
+  if(k.startsWith('p:')){
+    const [,msg,idx] = k.split(':').map(Number);
+    await apiPost(API,{akcja: d==='tak'?'zatwierdz':'odrzuc', msg_id:msg, idx});
+    if(kom) await apiPost(API,{akcja:'wyslij', tresc:(d==='tak'?'Zatwierdziłem':'Odrzuciłem')+' „'+z.tytul+'”: '+kom});
+  } else await apiPost(API,{akcja:'zlecenie_decyzja', id:Number(k.slice(2)), decyzja:d, komentarz:kom});
+}
+
+// ── pytania od AI ──
+function rysujPyt(){
+  const L = D.pytania||[];
+  let h = '<div class="hk-muted">Pytania, które AI zadało w rozmowie albo przy czytaniu poczty. Kliknij odpowiedź albo wpisz własną – AI ją przeczyta i odpowie w czacie.</div>';
+  if(!L.length) h += '<div class="hk-el">✔ Brak otwartych pytań.</div>';
+  for(const p of L) h += '<div class="hk-el" data-p="'+p.id+'"><div>'+esc(p.tresc).replace(/\n/g,'<br>')+'</div><div class="meta">'+esc(p.utworzono)+(p.do_kogo!=='obaj'?' · do: '+esc(p.do_kogo):'')+(p.zrodlo==='poczta'?' · z poczty':'')+'</div>'
+    + '<div class="przyc">'+(p.opcje||[]).map(o=>'<button class="btn" data-odp="'+esc(o)+'">'+esc(o)+'</button>').join('')+'</div>'
+    + '<textarea class="input" placeholder="Albo wpisz własną odpowiedź"></textarea><div class="przyc"><button class="btn" data-wlasna="1">Wyślij odpowiedź</button><button class="btn bt2" data-anuluj="1">Zamknij bez odpowiedzi</button></div></div>';
+  $h('hkTresc').innerHTML = h;
+}
+
+// ── maile do przypisania ──
+function rysujMaile(){
+  const L = (D.maile||[]).filter(m=>!filtr || (m.co+' '+m.dostawca+' '+m.mail_temat+' '+m.mail_od).toLowerCase().includes(filtr));
+  let h = '<div class="hk-muted">Maile z zamowienia@, przy których AI nie wie, do którego zlecenia należą. Wybierz zlecenie (podpowiedzi AI albo wyszukaj po nazwisku) lub „Nie dotyczy”. Zapis od razu, bez kosztów API.</div>'
+    + '<input class="input hk-filtr" id="hkFiltr" placeholder="Filtruj listę (dostawca, temat, nazwisko)…" value="'+esc(filtr)+'">';
+  if(!L.length) h += '<div class="hk-el">'+(filtr?'Nic nie pasuje do filtra.':'✔ Wszystkie maile przypisane.')+'</div>';
+  for(const m of L) h += '<div class="hk-el hk-mail" data-m="'+m.id+'"><div class="co">'+esc(m.co||'(bez opisu)')+'</div>'
+    + '<div class="meta">od <b>'+esc(m.dostawca||'?')+'</b>'+(m.termin?' · dostawa '+esc(m.termin):'')+' · '+esc(m.status)+'</div>'
+    + '<div class="hk-muted">✉ '+esc(m.mail_data||'')+' · '+esc(m.mail_od||'')+' · „'+esc(m.mail_temat||'')+'”'+(m.folder&&m.folder!=='INBOX'?' ('+esc(m.folder)+')':'')+'</div>'
+    + '<div class="przyc">'+(m.kandydaci||[]).map(k=>'<button class="btn" data-zam="'+k.id+'">'+esc(k.nazwa)+' (zlecenie '+k.id+')</button>').join('')
+    + '<button class="btn bt2" data-zam="0">Nie dotyczy zlecenia</button></div>'
+    + '<div class="szuk"><input class="input" placeholder="Szukaj zlecenia: nazwisko, miasto lub numer"></div><div class="hk-wyniki"></div></div>';
+  $h('hkTresc').innerHTML = h;
+  const f = $h('hkFiltr'); f.oninput = ()=>{ filtr = f.value.trim().toLowerCase(); const p=f.selectionStart; rysujMaile(); const g=$h('hkFiltr'); g.focus(); g.setSelectionRange(p,p); };
+}
+let szukT = null;
+$h('hkTresc').addEventListener('input', e=>{
+  const inp = e.target.closest('.szuk input'); if(!inp) return;
+  clearTimeout(szukT); const box = inp.closest('.hk-mail').querySelector('.hk-wyniki');
+  szukT = setTimeout(async ()=>{ const q = inp.value.trim(); if(q.length<2){ box.innerHTML=''; return; }
+    try{ const r = await apiGet(API+'?akcja=zamowienia_szukaj&q='+encodeURIComponent(q));
+      box.innerHTML = r.zamowienia.length ? r.zamowienia.map(z=>'<button type="button" data-zam="'+z.id+'"><b>'+esc(z.klient)+'</b> (zlecenie '+z.id+') · '+esc(z.miasto||'')+' · '+esc(z.przedmiot||'')+' <span class="hk-muted">'+esc(z.status||'')+'</span></button>').join('') : '<div class="hk-muted">Brak aktywnych zleceń dla „'+esc(q)+'”.</div>';
+    }catch(err){ box.textContent = blad(err); } }, 300);
+});
+
+$h('hkTresc').addEventListener('click', async e=>{
+  const b = e.target.closest('button'); if(!b) return;
+  const el = b.closest('.hk-el'); $h('err').textContent='';
+  try{
+    if(el && el.dataset.k && b.dataset.d){
+      if(b.dataset.d==='nie' && !confirm('Odrzucić?')) return;
+      b.disabled = true; await decyzja(el, b.dataset.d);
+    } else if(el && el.dataset.p){
+      const id = Number(el.dataset.p);
+      if(b.dataset.anuluj){ if(!confirm('Zamknąć pytanie bez odpowiedzi?')) return; await apiPost(API,{akcja:'pytanie_anuluj', id}); }
+      else { const odp = b.dataset.wlasna ? el.querySelector('textarea').value.trim() : b.dataset.odp; if(!odp) return alert('Wpisz odpowiedź.'); b.disabled = true; await apiPost(API,{akcja:'pytanie_odpowiedz', id, odpowiedz:odp}); }
+    } else if(el && el.dataset.m && b.dataset.zam!==undefined){
+      b.disabled = true; await apiPost(API,{akcja:'dostawa_przypisz', id:Number(el.dataset.m), zamowienie_id:Number(b.dataset.zam)});
+      el.remove(); D.maile = D.maile.filter(m=>m.id!==Number(el.dataset.m)); rysuj(); return;
+    } else return;
+    await laduj();
+  }catch(err){ $h('err').textContent = blad(err); b.disabled = false; }
+});
+document.addEventListener('DOMContentLoaded', laduj);
+</script>
+</body></html>

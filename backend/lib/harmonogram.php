@@ -2,7 +2,8 @@
 // Harmonogram AI – etap 0 planu „Smart Meble – panel, Harmonogram AI, Asystent AI” (zaakceptowany przez Kamila 19.12.2026).
 // Wspólny czat Kamila i Daniela z Claude (Claude API, klucz ANTHROPIC_API_KEY w config/.env), widoki harmonogramu z konfiguracji,
 // pytania od AI, dostawy z skrzynki zamowienia@, kolejka zleceń zmian i licznik kosztów API.
-// Zasady: zmiany danych tylko po kliknięciu „Zatwierdź” przez człowieka (kod panelu, nie model); liczby liczy kod; wszystko w dzienniku.
+// Zasady (decyzja Kamila 22.12.2026): polecenia Kamila i Daniela o grafiku, etapach i dostawach panel zapisuje OD RAZU (z możliwością cofnięcia);
+// pozostałe zmiany (normy, dane zamówień, zmiany w systemie, sugestie AI) czekają na decyzję Kamila. Liczby liczy kod; wszystko w dzienniku.
 
 require_once __DIR__ . '/mcp_grafik.php';   // narzędzia konektora (grafik, zamówienia, podgląd/zatwierdzanie/cofanie)
 
@@ -63,6 +64,8 @@ function harm_schemat(PDO $pdo): void {
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tytul VARCHAR(200) NOT NULL, opis TEXT NOT NULL, uzasadnienie TEXT NULL, przyklad TEXT NULL,
     priorytet VARCHAR(10) NOT NULL DEFAULT 'sredni', status VARCHAR(20) NOT NULL DEFAULT 'nowe', user_id INT UNSIGNED NULL, autor VARCHAR(120) NULL,
     utworzono DATETIME NOT NULL, zmieniono DATETIME NULL)$t");
+  $kol = $pdo->query("SHOW COLUMNS FROM harm_zlecenia_zmian LIKE 'rodzaj'")->fetch();
+  if (!$kol) $pdo->exec("ALTER TABLE harm_zlecenia_zmian ADD rodzaj VARCHAR(20) NOT NULL DEFAULT 'zmiana' AFTER id, ADD decyzja_komentarz TEXT NULL, ADD decyzja_kto INT UNSIGNED NULL, ADD decyzja_kiedy DATETIME NULL");
   $pdo->exec("CREATE TABLE IF NOT EXISTS harm_dziennik (
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, user_id INT UNSIGNED NULL, kto VARCHAR(120) NULL, akcja VARCHAR(40) NOT NULL, opis VARCHAR(1000) NOT NULL,
     dane_json MEDIUMTEXT NULL, utworzono DATETIME NOT NULL, KEY (utworzono))$t");
@@ -189,7 +192,7 @@ const HARM_WIDOK_OPCJE = [   // dozwolone opcje każdego typu widoku: [typ, dopu
   'os' => ['tygodni' => 'int:2:26', 'tylko_z_etapami' => 'bool', 'sortuj' => ['montaz', 'klient', 'numer', 'start'], 'ukryj_statusy' => 'lista', 'grupuj' => ['brak', 'status', 'osoba_rozpisujaca']],
   'obciazenie' => ['tygodni' => 'int:1:12', 'godzin_dzien' => 'int:4:16'],
 ];
-const HARM_LICZNIKI = ['pytania' => 'Otwarte pytania', 'do_przypisania' => 'Maile do przypisania', 'dostawy_7dni' => 'Dostawy w 7 dni', 'koszt_api' => 'Koszt API', 'montaze_7dni' => 'Montaże w 7 dni', 'etapy_dzis' => 'Etapy na dziś'];
+const HARM_LICZNIKI = ['do_zatwierdzenia' => 'Do zatwierdzenia (Kamil)', 'pytania' => 'Otwarte pytania', 'do_przypisania' => 'Maile do przypisania', 'dostawy_7dni' => 'Dostawy w 7 dni', 'koszt_api' => 'Koszt API', 'montaze_7dni' => 'Montaże w 7 dni', 'etapy_dzis' => 'Etapy na dziś'];
 
 function harm_widok(PDO $pdo): array {
   $r = $pdo->query('SELECT id, config_json, opis, utworzono FROM harm_widoki ORDER BY id DESC LIMIT 1')->fetch(PDO::FETCH_ASSOC);
@@ -258,11 +261,11 @@ function harm_etapy_lista(PDO $pdo, array $a): array {
 
 function harm_kod(): string { return substr(str_replace(['+', '/', '='], '', base64_encode(random_bytes(12))), 0, 10); }
 function harm_propozycja(PDO $pdo, array $user, string $rodzaj, string $opis, array $plan, array $podglad): array {
-  $pdo->exec("UPDATE harm_propozycje SET stan='odrzucona' WHERE stan='podglad' AND utworzono < NOW() - INTERVAL 3 DAY");
+  $pdo->exec("UPDATE harm_propozycje SET stan='odrzucona' WHERE stan='podglad' AND utworzono < NOW() - INTERVAL 14 DAY");
   $kod = harm_kod();
   $pdo->prepare("INSERT INTO harm_propozycje(kod,user_id,rodzaj,opis,plan_json,utworzono) VALUES(?,?,?,?,?,NOW())")
     ->execute([$kod, (int)$user['id'], $rodzaj, mb_substr($opis, 0, 300), json_encode($plan, JSON_UNESCAPED_UNICODE)]);
-  return ['PODGLAD' => 'Nic jeszcze nie zapisano. Pod Twoją wiadomością pojawi się przycisk „Zatwierdź” – zapis zrobi człowiek.', 'kod' => $kod, 'opis' => $opis, 'zmiany' => $podglad];
+  return ['PODGLAD' => 'Nic jeszcze nie zapisano.', 'kod' => $kod, 'opis' => $opis, 'zmiany' => $podglad];
 }
 
 function harm_t_etapy_zmien(PDO $pdo, array $user, array $a): array {
@@ -274,7 +277,7 @@ function harm_t_etapy_zmien(PDO $pdo, array $user, array $a): array {
     if (!isset(HARM_ETAPY[$etap])) throw new HarmBlad('Zmiana ' . ($i + 1) . ': etap musi być jednym z: ' . implode(', ', array_keys(HARM_ETAPY)) . '.');
     $pob->execute([$oid, $etap]); $przed = $pob->fetch(PDO::FETCH_ASSOC) ?: null;
     if (!empty($z['usun'])) { if (!$przed) throw new HarmBlad("Zamówienie #{$oid} nie ma etapu {$etap}."); $plan[] = ['order_id' => $oid, 'etap' => $etap, 'usun' => true, 'przed' => $przed];
-      $podglad[] = "#{$oid} {$zam['klient']}: usuń etap " . HARM_ETAPY[$etap]; continue; }
+      $podglad[] = "{$zam['klient']} (zlecenie {$oid}): usuń etap " . HARM_ETAPY[$etap]; continue; }
     $po = $przed ?: ['order_id' => $oid, 'etap' => $etap, 'plan_od' => null, 'plan_do' => null, 'fakt_od' => null, 'fakt_do' => null, 'godziny' => null, 'osoby' => null, 'status' => 'planowany', 'notatka' => null];
     foreach (['plan_od', 'plan_do', 'fakt_od', 'fakt_do'] as $k) if (array_key_exists($k, $z)) $po[$k] = harm_data($z[$k], $k);
     if (array_key_exists('godziny', $z)) $po['godziny'] = $z['godziny'] === null || $z['godziny'] === '' ? null : max(0, min(9999, round((float)$z['godziny'], 1)));
@@ -283,8 +286,9 @@ function harm_t_etapy_zmien(PDO $pdo, array $user, array $a): array {
     if (array_key_exists('status', $z)) { if (!in_array($z['status'], HARM_ETAP_STATUSY, true)) throw new HarmBlad('Status etapu: ' . implode(', ', HARM_ETAP_STATUSY) . '.'); $po['status'] = $z['status']; }
     if ($po['plan_od'] && $po['plan_do'] && $po['plan_do'] < $po['plan_od']) throw new HarmBlad("#{$oid} {$etap}: plan_do przed plan_od.");
     $plan[] = ['order_id' => $oid, 'etap' => $etap, 'po' => $po, 'przed' => $przed];
-    $opisZm = []; foreach (['plan_od', 'plan_do', 'fakt_od', 'fakt_do', 'godziny', 'osoby', 'status', 'notatka'] as $k) if ((string)($przed[$k] ?? '') !== (string)($po[$k] ?? '')) $opisZm[] = $k . ': ' . ($przed[$k] ?? '—') . ' → ' . ($po[$k] ?? '—');
-    $podglad[] = "#{$oid} {$zam['klient']} – " . HARM_ETAPY[$etap] . ($przed ? '' : ' (nowy)') . ': ' . ($opisZm ? implode('; ', $opisZm) : 'bez zmian');
+    $nazwyPol = ['plan_od' => 'plan od', 'plan_do' => 'plan do', 'fakt_od' => 'faktycznie od', 'fakt_do' => 'faktycznie do', 'godziny' => 'godziny', 'osoby' => 'osoby', 'status' => 'status', 'notatka' => 'notatka'];
+    $opisZm = []; foreach ($nazwyPol as $k => $nk) if ((string)($przed[$k] ?? '') !== (string)($po[$k] ?? '')) { $f = fn($v) => $v === null || $v === '' ? '—' : (preg_match('/^\d{4}-\d\d-\d\d$/', (string)$v) ? harm_dzien_krotki($v) : $v); $opisZm[] = $nk . ': ' . $f($przed[$k] ?? null) . ' → ' . $f($po[$k] ?? null); }
+    $podglad[] = "{$zam['klient']} (zlecenie {$oid}) – " . HARM_ETAPY[$etap] . ($przed ? '' : ' (nowy)') . ': ' . ($opisZm ? implode('; ', $opisZm) : 'bez zmian');
   }
   if (!$plan) throw new HarmBlad('Brak zmian.');
   if (count($plan) > 200) throw new HarmBlad('Najwyżej 200 zmian w jednej paczce.');
@@ -309,6 +313,35 @@ function harm_t_normy_zmien(PDO $pdo, array $user, array $a): array {
   return harm_propozycja($pdo, $user, 'normy', (string)($a['opis'] ?? 'Normy czasu'), $plan, $podglad);
 }
 
+// ── czytelne opisy (zamiast „Dostawa #731 … zlecenie #272”) ──
+function harm_dzien_krotki(?string $d): string {
+  if (!$d) return '';
+  $t = strtotime($d); return ['nd', 'pn', 'wt', 'śr', 'cz', 'pt', 'sb'][(int)date('w', $t)] . ' ' . date('d.m', $t) . (date('Y', $t) !== date('Y') ? '.' . date('Y', $t) : '');
+}
+function harm_klient(PDO $pdo, ?int $oid): string {
+  static $c = [];
+  if (!$oid) return '';
+  if (!isset($c[$oid])) { $st = $pdo->prepare("SELECT TRIM(CONCAT(COALESCE(client_first_name,''),' ',COALESCE(client_last_name,''))) FROM orders WHERE id=?"); $st->execute([$oid]); $c[$oid] = (string)$st->fetchColumn(); }
+  return ($c[$oid] !== '' ? $c[$oid] : 'klient?') . ' (zlecenie ' . $oid . ')';
+}
+function harm_skrot(?string $t, int $n): string { $t = trim(preg_replace('/\s+/u', ' ', (string)$t)); return mb_strlen($t) > $n ? rtrim(mb_substr($t, 0, $n - 1)) . '…' : $t; }
+const HARM_DOSTAWA_STATUS = ['zamowione' => 'zamówione', 'potwierdzone' => 'potwierdzone', 'dostarczone' => 'dostarczone', 'anulowane' => 'anulowane'];
+/** „Płyty Woodeco PU1506 od Bomar → Sobkowiak (zlecenie 272) · dostawa pt 15.01 · potwierdzone” ($przed – stan przed zmianą, do pokazania różnic). */
+function harm_dostawa_opis(PDO $pdo, array $po, ?array $przed = null): string {
+  $o = harm_skrot($po['co'] ?? '', 90) ?: 'materiał (bez opisu)';
+  $o .= ' · od ' . (harm_skrot(preg_replace('/\s*\(.*$/u', '', (string)($po['dostawca'] ?? '')), 40) ?: 'dostawca?');
+  $zm = $przed !== null && (int)($przed['order_id'] ?? 0) !== (int)($po['order_id'] ?? 0);
+  if ($po['order_id'] ?? null) $o .= ($zm ? ' → przypisz do: ' : ' → ') . harm_klient($pdo, (int)$po['order_id']);
+  elseif ($zm || ($po['przypisanie'] ?? '') === 'nie_dotyczy') $o .= ' → nie dotyczy żadnego zlecenia';
+  else $o .= ' → zlecenie nieznane';
+  $t = $po['termin_dostawy'] ?? null; $tp = $przed['termin_dostawy'] ?? null;
+  if ($przed !== null && $tp !== $t) $o .= ' · dostawa: ' . ($tp ? harm_dzien_krotki($tp) : 'brak') . ' → ' . ($t ? harm_dzien_krotki($t) : 'brak');
+  elseif ($t) $o .= ' · dostawa ' . harm_dzien_krotki($t);
+  $s = HARM_DOSTAWA_STATUS[$po['status'] ?? ''] ?? (string)($po['status'] ?? '');
+  if ($przed !== null && ($przed['status'] ?? '') !== ($po['status'] ?? '')) $o .= ' · ' . (HARM_DOSTAWA_STATUS[$przed['status']] ?? $przed['status']) . ' → ' . $s; else $o .= ' · ' . $s;
+  return $o . ' [nr ' . (int)($po['id'] ?? 0) . ']';
+}
+
 function harm_t_dostawa_zmien(PDO $pdo, array $user, array $a): array {
   $plan = []; $podglad = [];
   foreach ((array)($a['zmiany'] ?? []) as $z) {
@@ -320,7 +353,7 @@ function harm_t_dostawa_zmien(PDO $pdo, array $user, array $a): array {
     if (array_key_exists('termin_dostawy', $z)) $po['termin_dostawy'] = harm_data($z['termin_dostawy'], 'termin_dostawy');
     if (array_key_exists('status', $z)) { if (!in_array($z['status'], ['zamowione', 'potwierdzone', 'dostarczone', 'anulowane'], true)) throw new HarmBlad('Status dostawy: zamowione, potwierdzone, dostarczone, anulowane.'); $po['status'] = $z['status']; }
     $plan[] = ['id' => (int)$przed['id'], 'po' => $po, 'przed' => $przed];
-    $podglad[] = 'Dostawa #' . $przed['id'] . ' (' . ($przed['dostawca'] ?: 'dostawca?') . '): ' . ($po['order_id'] ? 'zlecenie #' . $po['order_id'] : 'bez zlecenia') . ', termin ' . ($po['termin_dostawy'] ?: '—') . ', ' . $po['status'];
+    $podglad[] = harm_dostawa_opis($pdo, $po, $przed);
   }
   if (!$plan) throw new HarmBlad('Brak zmian.');
   return harm_propozycja($pdo, $user, 'dostawy', (string)($a['opis'] ?? 'Dostawy materiałów'), $plan, $podglad);
@@ -430,9 +463,14 @@ function harm_t_zlecenie(PDO $pdo, array $user, array $a): array {
   $tytul = mb_substr(trim((string)($a['tytul'] ?? '')), 0, 200); $opis = trim((string)($a['opis'] ?? ''));
   if ($tytul === '' || $opis === '') throw new HarmBlad('Zlecenie musi mieć tytuł i opis.');
   $prio = in_array($a['priorytet'] ?? '', ['niski', 'sredni', 'wysoki'], true) ? $a['priorytet'] : 'sredni';
-  $pdo->prepare('INSERT INTO harm_zlecenia_zmian(tytul,opis,uzasadnienie,przyklad,priorytet,user_id,autor,utworzono) VALUES(?,?,?,?,?,?,?,NOW())')
-    ->execute([$tytul, $opis, (string)($a['uzasadnienie'] ?? '') ?: null, (string)($a['przyklad'] ?? '') ?: null, $prio, (int)$user['id'], $user['full_name']]);
+  $rodzaj = ($a['_rodzaj'] ?? '') === 'sugestia' ? 'sugestia' : 'zmiana';
+  $pdo->prepare('INSERT INTO harm_zlecenia_zmian(rodzaj,tytul,opis,uzasadnienie,przyklad,priorytet,user_id,autor,utworzono) VALUES(?,?,?,?,?,?,?,?,NOW())')
+    ->execute([$rodzaj, $tytul, $opis, (string)($a['uzasadnienie'] ?? '') ?: null, (string)($a['przyklad'] ?? '') ?: null, $prio, (int)$user['id'], $rodzaj === 'sugestia' ? 'AI' : $user['full_name']]);
   $id = (int)$pdo->lastInsertId(); $nr = sprintf('ZZ-%04d', $id);
+  if ($rodzaj === 'sugestia') {   // pomysł AI – bez maila, czeka w pasku „Do zatwierdzenia przez Kamila”
+    harm_dziennik($pdo, $user, 'sugestia', "Sugestia AI {$nr}: {$tytul}");
+    return ['ZAPISANO' => true, 'numer' => $nr, 'informacja' => 'Sugestia czeka na decyzję Kamila (pasek „Do zatwierdzenia przez Kamila”). Nie wykonuj jej, dopóki Kamil nie zaakceptuje.'];
+  }
   $zrodlo = (string)($a['_zrodlo'] ?? 'czat Harmonogram AI');
   $md = "# {$nr}: {$tytul}\n\n- Zlecił: {$user['full_name']} ({$zrodlo}), " . date('Y-m-d H:i') . "\n- Priorytet: {$prio}\n- Status: nowe\n\n## Opis\n{$opis}\n\n## Uzasadnienie\n" . ($a['uzasadnienie'] ?? '—') . "\n\n## Przykład\n" . ($a['przyklad'] ?? '—') . "\n";
   $kat = harm_katalog_zlecen(); if (!is_dir($kat)) @mkdir($kat, 02750, true);
@@ -443,31 +481,52 @@ function harm_t_zlecenie(PDO $pdo, array $user, array $a): array {
   $k = harm_uzytkownik($pdo, 1);
   if ($k && $k['email']) @smtp_send($k['email'], envv('SMTP_FROM', 'powiadomienia@smartmeble.pl'), 'Panel – Harmonogram AI', "Nowe zlecenie zmiany {$nr}: {$tytul}",
     '<div style="font:15px/1.5 Arial,sans-serif"><p>Powstało zlecenie zmiany w panelu (zlecił: ' . htmlspecialchars($user['full_name']) . ', ' . htmlspecialchars($zrodlo) . ').</p><h3>' . $nr . ': ' . htmlspecialchars($tytul) . '</h3><p>' . nl2br(htmlspecialchars($opis)) . '</p><p>Aby je zrealizować, napisz w sesji Claude Code panelu: <b>„zrób zlecenia z kolejki”</b>. Na produkcję trafi dopiero po Twojej akceptacji.</p></div>');
-  return ['ZAPISANO' => true, 'numer' => $nr, 'informacja' => 'Zlecenie trafiło do kolejki; Kamil dostał maila. Realizuje je sesja Claude Code panelu po poleceniu Kamila.'];
+  return ['ZAPISANO' => true, 'numer' => $nr, 'informacja' => 'Zlecenie czeka na decyzję Kamila (pasek „Do zatwierdzenia przez Kamila”); po akceptacji realizuje je sesja Claude Code panelu.'];
 }
 
 // ───────────────────────── narzędzia dla modelu ─────────────────────────
+// Polecenia Kamila i Daniela z tych narzędzi panel zapisuje od razu (decyzja Kamila 22.12.2026); reszta czeka na Kamila.
+const HARM_OD_RAZU = ['grafik_zmien', 'przypisania_zmien', 'uwagi_dodaj', 'etapy_zmien', 'dostawy_zmien'];
+const HARM_ZAMOWIENIA_POLA_TERMINY = ['data_montazu', 'nowa_data_montazu', 'termin_pomiaru', 'pomiar_wykonany'];
+function harm_od_razu(string $nazwa, array $a): bool {
+  if (in_array($nazwa, HARM_OD_RAZU, true)) return true;
+  if ($nazwa !== 'zamowienia_zmien') return false;   // zamówienia: od razu tylko terminy montażu/pomiaru
+  foreach ((array)($a['zmiany'] ?? []) as $z) foreach (array_keys((array)($z['pola'] ?? [])) as $k) if (!in_array($k, HARM_ZAMOWIENIA_POLA_TERMINY, true)) return false;
+  return true;
+}
+function harm_zatwierdzajacy(): array { return array_values(array_filter(array_map('intval', explode(',', (string)envv('HARMONOGRAM_ZATWIERDZA', '1'))))); }
+function harm_moze_zatwierdzac(array $u): bool { return in_array((int)$u['id'], harm_zatwierdzajacy(), true); }
+function harm_opis_narzedzia(string $nazwa, string $d): string {
+  $d = preg_replace(['/PODGLĄD\s*/u', '/PROPOZYCJA\s*/u', '/\s*[–-]\s*niczego nie zapisuje[;.]?/u', '/\s*Zwraca listę zmian i kod; zapis dopiero narzędziem „zatwierdz” po zgodzie użytkownika\./u',
+    '/;?\s*zapis (narzędziem „zatwierdz”|przyciskiem „Zatwierdź”)\.?/u', '/\s*\(zapis (narzędziem „zatwierdz”|przyciskiem „Zatwierdź”)\)/u', '/\s*zapis robi człowiek przyciskiem „Zatwierdź”\.?/u'], '', $d);
+  $tryb = in_array($nazwa, HARM_OD_RAZU, true) ? 'ZAPISUJE OD RAZU (polecenie Kamila/Daniela; w czacie jest przycisk Cofnij). '
+    : ($nazwa === 'zamowienia_zmien' ? 'Same terminy (data_montazu, nowa_data_montazu, termin_pomiaru, pomiar_wykonany) ZAPISUJE OD RAZU; inne pola czekają na decyzję Kamila. '
+    : 'CZEKA NA DECYZJĘ KAMILA (pasek „Do zatwierdzenia przez Kamila”). ');
+  $d = preg_replace(['/^zmian\b/u', '/^dodania\b/u', '/\s*\(\s*\)/u', '/(grafiku|zamówień)\s+(Akcje|Zmiany)/u'], ['Zmiany', 'Dodanie', '', '$1. $2'], trim($d));
+  return $tryb . $d;
+}
+
 const HARM_MCP_DOZWOLONE = ['pracownicy', 'zamowienia_szukaj', 'grafik', 'zestawienie_dni', 'przypisania', 'grafik_zmien', 'przypisania_zmien', 'statusy', 'zamowienie', 'zamowienia_zmien', 'uwagi_dodaj', 'historia'];
 
 function harm_narzedzia(): array {
   $o = [];
   foreach (mcp_narzedzia() as $t) if (in_array($t['name'], HARM_MCP_DOZWOLONE, true))
-    $o[] = ['name' => $t['name'], 'description' => str_replace(['narzędziem „zatwierdz”', 'po „tak” wywołaj „zatwierdz” z tym kodem'], ['przyciskiem „Zatwierdź” pod wiadomością', 'zapis robi człowiek przyciskiem'], $t['description']),
+    $o[] = ['name' => $t['name'], 'description' => str_ends_with($t['name'], '_zmien') || $t['name'] === 'uwagi_dodaj' ? harm_opis_narzedzia($t['name'], $t['description']) : $t['description'],
       'input_schema' => $t['inputSchema']];
   $d = ['type' => 'string', 'description' => 'Data RRRR-MM-DD'];
   $etapy = implode(', ', array_keys(HARM_ETAPY));
   $o[] = ['name' => 'etapy', 'description' => "Etapy zleceń ($etapy) z planowanymi i faktycznymi datami, godzinami, osobami i statusem. Filtr: zlecenie albo zakres dat.",
     'input_schema' => ['type' => 'object', 'properties' => ['zamowienie_id' => ['type' => 'integer'], 'od' => $d, 'do' => $d]]];
-  $o[] = ['name' => 'etapy_zmien', 'description' => "PROPOZYCJA zmian etapów zleceń – niczego nie zapisuje; zapis robi człowiek przyciskiem „Zatwierdź”. zmiany: [{zamowienie_id, etap ($etapy), plan_od?, plan_do?, fakt_od?, fakt_do?, godziny? (łączne godziny pracy etapu), osoby? (tekst), status? (" . implode('|', HARM_ETAP_STATUSY) . "), notatka?, usun?: true}]. Podawaj tylko zmieniane pola.",
+  $o[] = ['name' => 'etapy_zmien', 'description' => "ZAPISUJE OD RAZU zmiany etapów zleceń (polecenie Kamila/Daniela; w czacie jest przycisk Cofnij). zmiany: [{zamowienie_id, etap ($etapy), plan_od?, plan_do?, fakt_od?, fakt_do?, godziny? (łączne godziny pracy etapu), osoby? (tekst), status? (" . implode('|', HARM_ETAP_STATUSY) . "), notatka?, usun?: true}]. Podawaj tylko zmieniane pola.",
     'input_schema' => ['type' => 'object', 'properties' => ['opis' => ['type' => 'string'], 'zmiany' => ['type' => 'array', 'items' => ['type' => 'object']]], 'required' => ['zmiany']]];
   $o[] = ['name' => 'normy', 'description' => 'Normy czasu pracy (godziny w stolarni i na montażu na jednostkę danego rodzaju pracy).', 'input_schema' => ['type' => 'object', 'properties' => new stdClass()]];
-  $o[] = ['name' => 'normy_zmien', 'description' => 'PROPOZYCJA dodania/zmiany/usunięcia norm czasu (zapis przyciskiem „Zatwierdź”). normy: [{rodzaj, godz_warsztat?, godz_montaz?, jednostka?, opis?, usun?: true}].',
+  $o[] = ['name' => 'normy_zmien', 'description' => 'CZEKA NA DECYZJĘ KAMILA: dodanie/zmiana/usunięcie norm czasu. normy: [{rodzaj, godz_warsztat?, godz_montaz?, jednostka?, opis?, usun?: true}].',
     'input_schema' => ['type' => 'object', 'properties' => ['opis' => ['type' => 'string'], 'normy' => ['type' => 'array', 'items' => ['type' => 'object']]], 'required' => ['normy']]];
   $o[] = ['name' => 'obciazenie', 'description' => 'Godziny dostępne (z grafiku) i potrzebne (z etapów produkcja/montaż) w kolejnych tygodniach, osobno stolarnia i montaż. Liczy panel – używaj tych liczb, nie licz sam.',
     'input_schema' => ['type' => 'object', 'properties' => ['tygodni' => ['type' => 'integer', 'default' => 4]]]];
   $o[] = ['name' => 'dostawy', 'description' => 'Zamówienia materiałów i dostawy odczytane ze skrzynki zamowienia@ (dostawca, co, termin, status, zlecenie, stan przypisania).',
     'input_schema' => ['type' => 'object', 'properties' => ['zamowienie_id' => ['type' => 'integer'], 'tylko_do_przypisania' => ['type' => 'boolean'], 'od' => $d, 'do' => $d]]];
-  $o[] = ['name' => 'dostawy_zmien', 'description' => 'PROPOZYCJA zmian dostaw (przypisanie do zlecenia, termin, status: zamowione|potwierdzone|dostarczone|anulowane); zapis przyciskiem „Zatwierdź”. zmiany: [{dostawa_id, zamowienie_id? (null = nie dotyczy zlecenia), termin_dostawy?, status?}].',
+  $o[] = ['name' => 'dostawy_zmien', 'description' => 'ZAPISUJE OD RAZU zmiany dostaw (przypisanie do zlecenia, termin, status: zamowione|potwierdzone|dostarczone|anulowane); w czacie jest przycisk Cofnij. zmiany: [{dostawa_id, zamowienie_id? (null = nie dotyczy zlecenia), termin_dostawy?, status?}].',
     'input_schema' => ['type' => 'object', 'properties' => ['opis' => ['type' => 'string'], 'zmiany' => ['type' => 'array', 'items' => ['type' => 'object']]], 'required' => ['zmiany']]];
   $o[] = ['name' => 'pytanie_zadaj', 'description' => 'Dodaje pytanie do listy „Pytania od AI” (gdy potrzebna decyzja Kamila/Daniela, która nie musi paść od razu w rozmowie). opcje – krótkie odpowiedzi do kliknięcia.',
     'input_schema' => ['type' => 'object', 'properties' => ['tresc' => ['type' => 'string'], 'zamowienie_id' => ['type' => 'integer'], 'opcje' => ['type' => 'array', 'items' => ['type' => 'string']], 'do_kogo' => ['type' => 'string', 'enum' => ['kamil', 'daniel', 'obaj']]], 'required' => ['tresc']]];
@@ -477,8 +536,10 @@ function harm_narzedzia(): array {
   $o[] = ['name' => 'widok_zmien', 'description' => 'Zmienia wygląd zakładki OD RAZU (bez zatwierdzania – to tylko wygląd; każdą zmianę można cofnąć). Podaj pełną nową konfigurację (najpierw „widok_pokaz”). Dozwolone wyłącznie typy i opcje z „widok_pokaz”.',
     'input_schema' => ['type' => 'object', 'properties' => ['config' => ['type' => 'object'], 'opis' => ['type' => 'string']], 'required' => ['config', 'opis']]];
   $o[] = ['name' => 'widok_cofnij', 'description' => 'Przywraca poprzedni wygląd zakładki.', 'input_schema' => ['type' => 'object', 'properties' => new stdClass()]];
-  $o[] = ['name' => 'zlecenie_zmiany', 'description' => 'Zapisuje zlecenie nowej funkcji panelu, której nie da się zrobić konfiguracją (nowe pole w bazie, nowy typ widoku, integracja). Trafia do kolejki sesji Claude Code; Kamil dostaje maila. Używaj po uzgodnieniu w rozmowie.',
+  $o[] = ['name' => 'zlecenie_zmiany', 'description' => 'Zapisuje zlecenie nowej funkcji panelu, której nie da się zrobić konfiguracją (nowe pole w bazie, nowy typ widoku, integracja). Czeka na decyzję Kamila, potem realizuje je sesja Claude Code. Używaj po uzgodnieniu w rozmowie.',
     'input_schema' => ['type' => 'object', 'properties' => ['tytul' => ['type' => 'string'], 'opis' => ['type' => 'string'], 'uzasadnienie' => ['type' => 'string'], 'przyklad' => ['type' => 'string'], 'priorytet' => ['type' => 'string', 'enum' => ['niski', 'sredni', 'wysoki']]], 'required' => ['tytul', 'opis']]];
+  $o[] = ['name' => 'sugestia', 'description' => 'Zgłasza Twój własny pomysł (usprawnienie organizacji pracy, zmianę planu, której nikt nie zlecił, modernizację). Trafia do paska „Do zatwierdzenia przez Kamila”; nie wykonuj go, dopóki Kamil nie zaakceptuje.',
+    'input_schema' => ['type' => 'object', 'properties' => ['tytul' => ['type' => 'string'], 'opis' => ['type' => 'string', 'description' => 'Co konkretnie proponujesz zrobić'], 'uzasadnienie' => ['type' => 'string'], 'priorytet' => ['type' => 'string', 'enum' => ['niski', 'sredni', 'wysoki']]], 'required' => ['tytul', 'opis']]];
   $o[] = ['name' => 'koszty_api', 'description' => 'Ile wydano na API Claude (wczoraj, ten miesiąc, łącznie) na tle miesięcznej puli.', 'input_schema' => ['type' => 'object', 'properties' => new stdClass()]];
   $o[count($o) - 1]['cache_control'] = ['type' => 'ephemeral'];
   return $o;
@@ -488,10 +549,9 @@ function harm_narzedzia(): array {
 function harm_wykonaj(PDO $pdo, array $user, string $nazwa, array $a, array &$akcje): array {
   if (in_array($nazwa, HARM_MCP_DOZWOLONE, true)) {
     $w = mcp_wywolaj($pdo, $user, $nazwa, $a);
-    if (isset($w['PODGLAD'], $w['kod'])) {
-      $akcje[] = ['typ' => 'mcp', 'kod' => $w['kod'], 'opis' => $w['opis'] ?? $nazwa, 'zmiany' => array_slice(harm_podglad_tekst($w['zmiany'] ?? []), 0, 60), 'user_id' => (int)$user['id']];
-      $w['PODGLAD'] = 'Nic jeszcze nie zapisano. Pod Twoją wiadomością pojawi się przycisk „Zatwierdź” – zapis zrobi człowiek. Krótko opisz zmiany.';
-    }
+    if (isset($w['PODGLAD'], $w['kod']))
+      return harm_akcja_po_podgladzie($pdo, $user, $akcje, ['typ' => 'mcp', 'kod' => $w['kod'], 'opis' => $w['opis'] ?? $nazwa, 'zmiany' => array_slice(harm_podglad_tekst($w['zmiany'] ?? []), 0, 60),
+        'user_id' => (int)$user['id'], 'narzedzie' => $nazwa, 'args' => $a], harm_od_razu($nazwa, $a), $w);
     return $w;
   }
   switch ($nazwa) {
@@ -516,11 +576,28 @@ function harm_wykonaj(PDO $pdo, array $user, string $nazwa, array $a, array &$ak
       return ['ZAPISANO' => true, 'wersja' => $v, 'informacja' => 'Wygląd zmieniony – widoczny od razu po odświeżeniu widoku. Można cofnąć.'];
     case 'widok_cofnij': $v = harm_widok_cofnij($pdo, $user); $akcje[] = ['typ' => 'widok', 'wersja' => $v, 'opis' => 'cofnięcie wyglądu']; return ['ZAPISANO' => true, 'wersja' => $v];
     case 'zlecenie_zmiany': $w = harm_t_zlecenie($pdo, $user, $a); $akcje[] = ['typ' => 'zlecenie', 'numer' => $w['numer'], 'opis' => (string)$a['tytul']]; return $w;
+    case 'sugestia': $w = harm_t_zlecenie($pdo, $user, $a + ['_rodzaj' => 'sugestia']); $akcje[] = ['typ' => 'sugestia', 'numer' => $w['numer'], 'opis' => (string)$a['tytul']]; return $w;
     case 'koszty_api': return harm_koszty($pdo);
     default: throw new HarmBlad("Nieznane narzędzie: {$nazwa}");
   }
-  $akcje[] = ['typ' => 'harm', 'kod' => $w['kod'], 'opis' => $w['opis'], 'zmiany' => array_slice($w['zmiany'], 0, 60)];
-  return $w;
+  return harm_akcja_po_podgladzie($pdo, $user, $akcje, ['typ' => 'harm', 'kod' => $w['kod'], 'opis' => $w['opis'], 'zmiany' => array_slice($w['zmiany'], 0, 60),
+    'user_id' => (int)$user['id'], 'narzedzie' => $nazwa, 'args' => $a], harm_od_razu($nazwa, $a), $w);
+}
+/** Po podglądzie: zapis od razu (polecenia Kamila/Daniela) albo oczekiwanie na decyzję Kamila. Zwraca wynik dla modelu. */
+function harm_akcja_po_podgladzie(PDO $pdo, array $user, array &$akcje, array $akcja, bool $odRazu, array $w): array {
+  $zmiany = $akcja['zmiany']; $ile = count($w['zmiany'] ?? $zmiany);
+  if (!$odRazu) {
+    $akcja['czeka_na'] = 'kamil'; $akcje[] = $akcja;
+    return ['CZEKA_NA_KAMILA' => true, 'opis' => $akcja['opis'], 'zmiany' => $zmiany,
+      'informacja' => 'Nic nie zapisano – ta zmiana czeka na decyzję Kamila (pasek „Do zatwierdzenia przez Kamila”). Krótko ją opisz i napisz, że czeka na Kamila.'];
+  }
+  if ($akcja['typ'] === 'mcp') $akcja['paczka'] = (int)mcp_t_zatwierdz($pdo, $user, ['kod' => $akcja['kod']])['paczka'];
+  else harm_zatwierdz($pdo, $user, $akcja['kod']);
+  $akcja['stan'] = 'zatwierdzona'; $akcja['kto'] = 'AI na polecenie: ' . harm_imie($user); $akcja['kiedy'] = date('Y-m-d H:i');
+  $akcje[] = $akcja;
+  harm_dziennik($pdo, $user, 'zapis_od_razu', 'Zapisano od razu (polecenie ' . harm_imie($user) . '): ' . $akcja['opis'], $akcja);
+  return ['ZAPISANO' => true, 'opis' => $akcja['opis'], 'liczba_zmian' => $ile, 'zmiany' => $zmiany,
+    'informacja' => 'Zapisano w panelu. W czacie pod Twoją odpowiedzią jest przycisk Cofnij. Napisz krótko, co zmieniłeś (czytelnie: klient, co, kiedy – bez numerów technicznych).'];
 }
 /** Podgląd z konektora (różne kształty) → lista linii tekstu do karty „Zatwierdź”. */
 function harm_podglad_tekst($z): array {
@@ -571,13 +648,15 @@ Cel: razem ustalać organizację pracy – harmonogram zleceń (etapy: {$etapy})
 Zasady:
 - Dane bierzesz z narzędzi panelu; niczego nie zmyślaj. Gdy czegoś brakuje (np. normy czasu nie są jeszcze ustalone) – powiedz to i zapytaj.
 - Liczby (godziny, obciążenie, sumy) liczy panel: używaj narzędzia „obciazenie” zamiast liczyć samemu.
-- Zmiany danych (etapy, normy, dostawy, grafik, przypisania, zamówienia) tylko przez narzędzia PROPOZYCJI. Niczego nie zapisujesz sam: pod Twoją wiadomością pojawia się przycisk „Zatwierdź” i zapis robi Kamil albo Daniel. Nigdy nie pisz, że coś zapisano, dopóki człowiek nie zatwierdził – pisz „przygotowałem propozycję, zatwierdź przyciskiem”.
-- Przed propozycją upewnij się, że wiesz, o które zlecenie chodzi (narzędzie zamowienia_szukaj); przy niejednoznaczności dopytaj.
+- Polecenia Kamila i Daniela dotyczące grafiku, przypisań monterów, etapów, dostaw, terminów montażu/pomiaru i uwag do zleceń WYKONUJESZ OD RAZU narzędziami *_zmien – panel zapisuje je natychmiast, a w czacie jest przycisk Cofnij. Nie pytaj „czy zapisać?”, gdy polecenie jest jasne.
+- Przed zmianą upewnij się, o które zlecenie chodzi (zamowienia_szukaj); gdy to niejednoznaczne – dopytaj zamiast zgadywać.
+- Normy czasu, inne zmiany danych zamówień (status, klient, przedmiot), zlecenia zmian w systemie i Twoje własne pomysły (narzędzie „sugestia”) czekają na decyzję Kamila w pasku „Do zatwierdzenia przez Kamila”. Nie wykonuj ich sam; pisz, że czekają na Kamila.
+- Pisz „zapisałem” tylko wtedy, gdy narzędzie zwróciło ZAPISANO.
 - Wygląd zakładki (widoki, grupowanie, opcje, liczniki) zmieniasz od razu narzędziem „widok_zmien” – tylko w ramach dozwolonych opcji (sprawdź „widok_pokaz”).
 - Gdy ustalenia wymagają czegoś, czego nie ma w narzędziach ani w opcjach widoku (nowe pole, nowy typ widoku, integracja) – zaproponuj zlecenie zmiany i po zgodzie zapisz je narzędziem „zlecenie_zmiany”.
 - Decyzje, które mogą poczekać, dodawaj do „Pytań od AI” (pytanie_zadaj) z krótkimi opcjami odpowiedzi.
 - Nie wysyłasz maili do klientów ani hurtowni i nie usuwasz danych.
-- Pisz po polsku, krótko i konkretnie, prostym językiem (Kamil nie jest programistą). Daty pisz jako „pon 22.12”. Numery zleceń jako #245 z nazwiskiem klienta.
+- Pisz po polsku, krótko i konkretnie, prostym językiem (Kamil nie jest programistą). Daty pisz jako „pon 22.12”. Zlecenia opisuj nazwiskiem klienta i tym, czego dotyczą (np. „Sobkowiak – płyty Woodeco”); numer zlecenia tylko w nawiasie, numerów dostaw i innych numerów technicznych nie podawaj.
 TXT;
   return [['type' => 'text', 'text' => $staly, 'cache_control' => ['type' => 'ephemeral']]];
 }

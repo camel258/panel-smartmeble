@@ -19,7 +19,8 @@ function harm_wiadomosci(PDO $pdo, int $odId): array {
 }
 function harm_liczniki(PDO $pdo): array {
   $c = fn($sql) => (int)$pdo->query($sql)->fetchColumn();
-  return ['pytania' => $c("SELECT COUNT(*) FROM harm_pytania WHERE status='otwarte'"),
+  return ['pytania' => $c("SELECT COUNT(*) FROM harm_pytania WHERE status='otwarte' AND ref_dostawa IS NULL"),
+    'do_zatwierdzenia' => count(harm_do_zatwierdzenia($pdo)),
     'do_przypisania' => $c("SELECT COUNT(*) FROM harm_dostawy WHERE przypisanie='do_przypisania'"),
     'dostawy_7dni' => $c("SELECT COUNT(*) FROM harm_dostawy WHERE termin_dostawy BETWEEN CURDATE() AND CURDATE() + INTERVAL 7 DAY AND status NOT IN ('dostarczone','anulowane')"),
     'montaze_7dni' => $c("SELECT COUNT(*) FROM orders WHERE COALESCE(is_deleted,0)=0 AND COALESCE(is_finished,0)=0 AND COALESCE(install_date_new, install_date) BETWEEN CURDATE() AND CURDATE() + INTERVAL 7 DAY"),
@@ -39,6 +40,33 @@ function harm_akcja(PDO $pdo, int $msgId, int $idx): array {
 }
 function harm_akcja_zapisz(PDO $pdo, int $msgId, array $akcje): void {
   $pdo->prepare('UPDATE harm_czat SET akcje_json=? WHERE id=?')->execute([json_encode($akcje, JSON_UNESCAPED_UNICODE), $msgId]);
+}
+/** Wszystko, co czeka na decyzję Kamila: propozycje z czatu bez decyzji + nowe zlecenia zmian i sugestie AI. */
+function harm_do_zatwierdzenia(PDO $pdo): array {
+  $o = [];
+  $r = $pdo->query("SELECT id, akcje_json, DATE_FORMAT(utworzono,'%Y-%m-%d %H:%i') kiedy FROM harm_czat WHERE rola='ai' AND akcje_json IS NOT NULL AND utworzono > NOW() - INTERVAL 14 DAY ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC);
+  foreach ($r as $m) foreach (json_decode((string)$m['akcje_json'], true) ?: [] as $i => $a)
+    if (in_array($a['typ'] ?? '', ['mcp', 'harm'], true) && empty($a['stan']))
+      $o[] = ['rodzaj' => 'propozycja', 'msg_id' => (int)$m['id'], 'idx' => $i, 'tytul' => $a['opis'], 'zmiany' => $a['zmiany'] ?? [], 'kiedy' => $m['kiedy'],
+        'kto' => ($u = harm_uzytkownik($pdo, (int)($a['user_id'] ?? 0))) ? harm_imie($u) : ''];
+  foreach ($pdo->query("SELECT id, rodzaj, tytul, opis, uzasadnienie, przyklad, priorytet, autor, DATE_FORMAT(utworzono,'%Y-%m-%d %H:%i') kiedy FROM harm_zlecenia_zmian WHERE status='nowe' ORDER BY id DESC")->fetchAll(PDO::FETCH_ASSOC) as $z)
+    $o[] = ['rodzaj' => $z['rodzaj'] === 'sugestia' ? 'sugestia' : 'zmiana', 'id' => (int)$z['id'], 'numer' => sprintf('ZZ-%04d', $z['id']), 'tytul' => $z['tytul'], 'opis' => $z['opis'],
+      'uzasadnienie' => $z['uzasadnienie'], 'przyklad' => $z['przyklad'], 'priorytet' => $z['priorytet'], 'kto' => $z['autor'], 'kiedy' => $z['kiedy']];
+  usort($o, fn($a, $b) => strcmp($b['kiedy'], $a['kiedy']));
+  return $o;
+}
+/** Maile z zamowienia@ do przypisania – czytelny opis i kandydaci od AI (z pytania o ten mail). */
+function harm_maile_do_przypisania(PDO $pdo): array {
+  $o = [];
+  $kand = []; foreach ($pdo->query("SELECT ref_dostawa, opcje_json FROM harm_pytania WHERE status='otwarte' AND ref_dostawa IS NOT NULL")->fetchAll(PDO::FETCH_ASSOC) as $p) $kand[(int)$p['ref_dostawa']] = json_decode((string)$p['opcje_json'], true) ?: [];
+  foreach (harm_dostawy_lista($pdo, ['tylko_do_przypisania' => 1]) as $d) {
+    $k = [];
+    foreach ($kand[(int)$d['dostawa_id']] ?? [] as $op) if (preg_match('/^#(\d+)\s*(.*)$/u', $op, $m)) $k[] = ['id' => (int)$m[1], 'nazwa' => trim($m[2]) ?: harm_klient($pdo, (int)$m[1])];
+    $o[] = ['id' => (int)$d['dostawa_id'], 'co' => harm_skrot($d['co'], 220), 'dostawca' => $d['dostawca'], 'termin' => $d['termin_dostawy'] ? harm_dzien_krotki($d['termin_dostawy']) : '',
+      'status' => HARM_DOSTAWA_STATUS[$d['status']] ?? $d['status'], 'mail_temat' => $d['mail_temat'], 'mail_od' => harm_skrot(preg_replace('/\s*<[^>]*>/', '', (string)$d['mail_od']), 60),
+      'mail_data' => $d['mail_data'], 'folder' => $d['mail_folder'], 'kandydaci' => $k];
+  }
+  return $o;
 }
 function harm_wpis_panelu(PDO $pdo, array $me, string $t): void {
   $pdo->prepare("INSERT INTO harm_czat(user_id,autor,rola,tresc,utworzono) VALUES(?,?,'system',?,NOW())")->execute([(int)$me['id'], $me['full_name'], $t]);
@@ -73,7 +101,7 @@ try {
   // ── odczyt ──
   if ($akcja === 'stan') {
     $w = harm_widok($pdo);
-    json_ok(['ok' => true, 'ja' => ['id' => (int)$me['id'], 'imie' => $me['full_name']], 'wiadomosci' => harm_wiadomosci($pdo, (int)($_GET['od'] ?? 0)),
+    json_ok(['ok' => true, 'ja' => ['id' => (int)$me['id'], 'imie' => $me['full_name'], 'zatwierdza' => harm_moze_zatwierdzac($me)], 'wiadomosci' => harm_wiadomosci($pdo, (int)($_GET['od'] ?? 0)),
       'pracuje' => harm_pracuje($pdo), 'pytania' => harm_pytania_otwarte($pdo), 'liczniki' => harm_liczniki($pdo), 'widok' => $w,
       'etapy' => HARM_ETAPY, 'nazwy_licznikow' => HARM_LICZNIKI, 'klucz_api' => envv('ANTHROPIC_API_KEY', '') !== '']);
   }
@@ -104,6 +132,13 @@ try {
     json_ok(['ok' => true, 'od' => $od, 'do' => $do, 'osoby' => $osoby, 'ekipy' => $ekipy, 'grafik' => $grafik, 'etapy' => $etapy, 'dostawy' => $dostawy, 'zamowienia' => $zam,
       'obciazenie' => harm_obciazenie($pdo, $tyg, max(4, min(16, (int)($_GET['godzin_dzien'] ?? 8))))]);
   }
+  if ($akcja === 'karty') json_ok(['ok' => true, 'ja' => ['id' => (int)$me['id'], 'imie' => $me['full_name'], 'zatwierdza' => harm_moze_zatwierdzac($me)],
+    'pytania' => array_values(array_filter(harm_pytania_otwarte($pdo), fn($p) => !$p['ref_dostawa'])), 'maile' => harm_maile_do_przypisania($pdo), 'do_zatwierdzenia' => harm_do_zatwierdzenia($pdo)]);
+  if ($akcja === 'zamowienia_szukaj') {
+    $q = trim((string)($_GET['q'] ?? '')); if (mb_strlen($q) < 2) json_ok(['ok' => true, 'zamowienia' => []]);
+    $r = mcp_t_zamowienia($pdo, ['szukaj' => $q, 'limit' => 12, 'tylko_aktywne' => empty($_GET['wszystkie'])]);
+    json_ok(['ok' => true, 'zamowienia' => array_map(fn($z) => ['id' => (int)$z['id'], 'klient' => $z['klient'] ?? '', 'miasto' => $z['miasto'] ?? '', 'przedmiot' => mb_substr((string)($z['przedmiot'] ?? ''), 0, 80), 'status' => $z['status'] ?? ''], $r['zamowienia'] ?? $r)]);
+  }
   if ($akcja === 'dostawy') json_ok(['ok' => true, 'dostawy' => harm_dostawy_lista($pdo, ['tylko_do_przypisania' => !empty($_GET['do_przypisania'])])]);
   if ($akcja === 'koszty') json_ok(['ok' => true, 'koszty' => harm_koszty($pdo), 'tekst' => harm_koszty_tekst(harm_koszty($pdo))]);
 
@@ -123,11 +158,14 @@ try {
   if (in_array($akcja, ['zatwierdz', 'odrzuc', 'cofnij'], true)) {
     $msgId = (int)($body['msg_id'] ?? 0); $idx = (int)($body['idx'] ?? -1);
     $akcje = harm_akcja($pdo, $msgId, $idx); $a = $akcje[$idx]; $kto = harm_imie($me);
+    if (in_array($akcja, ['zatwierdz', 'odrzuc'], true) && !empty($a['czeka_na']) && !harm_moze_zatwierdzac($me))
+      json_err('forbidden', 403, ['details' => 'Tę zmianę zatwierdza Kamil.']);
     if ($akcja === 'zatwierdz') {
       if (!empty($a['stan'])) json_err('bad_request', 422, ['details' => 'Ta propozycja jest już ' . $a['stan'] . '.']);
       if ($a['typ'] === 'mcp') {
         $tworca = harm_uzytkownik($pdo, (int)$a['user_id']);   // podgląd konektora należy do osoby, której wiadomość go wywołała
-        $w = mcp_t_zatwierdz($pdo, $tworca, ['kod' => $a['kod']]); $akcje[$idx]['paczka'] = (int)$w['paczka'];
+        if (!empty($a['narzedzie'])) { $pod = mcp_wywolaj($pdo, $tworca, $a['narzedzie'], (array)($a['args'] ?? [])); $a['kod'] = $pod['kod'] ?? $a['kod']; }   // kod konektora ważny 30 min – świeży podgląd
+        $w = mcp_t_zatwierdz($pdo, $tworca, ['kod' => $a['kod']]); $akcje[$idx]['paczka'] = (int)$w['paczka']; $akcje[$idx]['kod'] = $a['kod'];
       } elseif ($a['typ'] === 'harm') harm_zatwierdz($pdo, $me, $a['kod']);
       else json_err('bad_request', 422, ['details' => 'Tej pozycji nie zatwierdza się.']);
       $akcje[$idx]['stan'] = 'zatwierdzona'; $akcje[$idx]['kto'] = $kto; $akcje[$idx]['kiedy'] = date('Y-m-d H:i');
@@ -172,6 +210,35 @@ try {
     $pdo->prepare("INSERT INTO harm_czat(user_id,autor,rola,tresc,utworzono) VALUES(?,?,'user',?,NOW())")->execute([(int)$me['id'], $me['full_name'], "Odpowiedź na pytanie „" . mb_substr($p['tresc'], 0, 300) . "”: {$odp}{$zrobione}"]);
     if ($zrobione) json_ok(['ok' => true]);
     harm_ai_w_tle($pdo, $me, ['ok' => true]);   // zwykłe pytanie – AI odnosi się do odpowiedzi
+  }
+  if ($akcja === 'dostawa_przypisz') {   // kliknięcie człowieka w karcie „Maile do przypisania” – zapis od razu, bez AI (bez kosztów)
+    $id = (int)($body['id'] ?? 0); $oid = (int)($body['zamowienie_id'] ?? 0);
+    $st = $pdo->prepare("SELECT * FROM harm_dostawy WHERE id=?"); $st->execute([$id]); $d = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$d) json_err('not_found', 404, ['details' => 'Nie ma takiego maila/dostawy.']);
+    if ($oid) mcp_zamowienie($pdo, $oid);
+    $pdo->beginTransaction();
+    $pdo->prepare("UPDATE harm_dostawy SET order_id=?, przypisanie=?, zmieniono=NOW() WHERE id=?")->execute([$oid ?: null, $oid ? 'reczne' : 'nie_dotyczy', $id]);
+    $pdo->prepare("UPDATE harm_pytania SET status='odpowiedziane', odpowiedz=?, odpowiedzial=?, odpowiedziano=NOW() WHERE status='otwarte' AND ref_dostawa=?")
+      ->execute([$oid ? harm_klient($pdo, $oid) : 'nie dotyczy zlecenia', (int)$me['id'], $id]);
+    $pdo->commit();
+    harm_dziennik($pdo, $me, 'dostawa_przypisz', harm_dostawa_opis($pdo, ['order_id' => $oid ?: null, 'przypisanie' => $oid ? 'reczne' : 'nie_dotyczy'] + $d, $d));
+    json_ok(['ok' => true]);
+  }
+  if ($akcja === 'zlecenie_decyzja') {
+    if (!harm_moze_zatwierdzac($me)) json_err('forbidden', 403, ['details' => 'Decyzję podejmuje Kamil.']);
+    $st = $pdo->prepare("SELECT * FROM harm_zlecenia_zmian WHERE id=? AND status='nowe'"); $st->execute([(int)($body['id'] ?? 0)]); $z = $st->fetch(PDO::FETCH_ASSOC);
+    if (!$z) json_err('not_found', 404, ['details' => 'Ta pozycja ma już decyzję.']);
+    $tak = ($body['decyzja'] ?? '') === 'tak'; $kom = mb_substr(trim((string)($body['komentarz'] ?? '')), 0, 2000);
+    $pdo->prepare("UPDATE harm_zlecenia_zmian SET status=?, decyzja_komentarz=?, decyzja_kto=?, decyzja_kiedy=NOW(), zmieniono=NOW() WHERE id=?")
+      ->execute([$tak ? 'zaakceptowane' : 'odrzucone', $kom ?: null, (int)$me['id'], (int)$z['id']]);
+    $nr = sprintf('ZZ-%04d', $z['id']); $co = $z['rodzaj'] === 'sugestia' ? 'sugestię AI' : 'zmianę w systemie';
+    harm_dziennik($pdo, $me, 'decyzja', ($tak ? 'Zaakceptowano ' : 'Odrzucono ') . "{$co} {$nr}: {$z['tytul']}" . ($kom ? " – {$kom}" : ''));
+    $tekst = ($tak ? '✔ Akceptuję ' : '✘ Odrzucam ') . "{$co} „{$z['tytul']}”" . ($kom ? ". {$kom}" : '.')
+      . ($tak && $z['rodzaj'] !== 'sugestia' ? ' (trafia do realizacji w sesji Claude Code)' : '');
+    $pdo->prepare("INSERT INTO harm_czat(user_id,autor,rola,tresc,utworzono) VALUES(?,?,'user',?,NOW())")->execute([(int)$me['id'], $me['full_name'], $tekst]);
+    // AI odpowiada tylko, gdy ma coś zrobić: zaakceptowana sugestia albo komentarz Kamila
+    if (($tak && $z['rodzaj'] === 'sugestia') || $kom !== '') harm_ai_w_tle($pdo, $me, ['ok' => true, 'ai' => true]);
+    json_ok(['ok' => true]);
   }
   if ($akcja === 'pytanie_anuluj') {
     $pdo->prepare("UPDATE harm_pytania SET status='anulowane', odpowiedzial=?, odpowiedziano=NOW() WHERE id=? AND status='otwarte'")->execute([(int)$me['id'], (int)($body['id'] ?? 0)]);

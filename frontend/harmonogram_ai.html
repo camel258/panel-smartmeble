@@ -30,6 +30,16 @@
 .ha-licz div{border:1px solid var(--border);border-radius:10px;padding:6px 11px;font-size:12.5px;color:var(--muted);background:var(--card)}
 .ha-licz b{display:block;font-size:17px;color:var(--text)}
 .ha-licz .alarm b{color:#f87171}
+.ha-licz a{color:inherit;text-decoration:none;display:block}
+.ha-licz a:hover div,.ha-licz div.link:hover{border-color:var(--accent)}
+.ha-licz .link{cursor:pointer}
+.ha-licz .link::after{content:" ›";color:var(--accent)}
+.ha-zatw{display:flex;align-items:center;gap:10px;margin-bottom:10px;padding:10px 14px;border-radius:12px;border:2px solid #f59e0b;background:rgba(245,158,11,.10);color:var(--text);text-decoration:none;font-size:14px}
+.ha-zatw b.n{font-size:20px;color:#f59e0b}
+.ha-zatw.puste{border-width:1px;border-color:var(--border);background:var(--card);color:var(--muted)}
+.ha-zatw:hover{border-color:var(--accent)}
+.ha-zatw .dalej{margin-left:auto;color:var(--accent);font-weight:600}
+.ha-karta.czeka{border-color:#f59e0b;background:rgba(245,158,11,.07)}
 .ha-zakl{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:8px}
 .ha-zakl button{background:transparent;color:var(--text);border:1px solid var(--border);padding:5px 12px;border-radius:9px;cursor:pointer;font-size:13px}
 .ha-zakl button.on{background:var(--accent);color:var(--accent-contrast);border-color:var(--accent)}
@@ -74,13 +84,12 @@ table.ha-t{border-collapse:collapse;width:100%;font-size:12.5px}
           <div class="ha-pisz"><textarea class="input" id="haTekst" placeholder="Napisz do AI (Enter – wyślij, Shift+Enter – nowa linia)"></textarea><button class="btn" id="haWyslij" type="button">Wyślij</button></div>
         </section>
         <section>
+          <a class="ha-zatw puste" id="haZatw" href="harmonogram_ai_karty.html#zatwierdz"></a>
           <div class="ha-licz" id="haLicz"></div>
           <div class="card">
             <div class="ha-zakl" id="haZakl"></div>
             <div class="ha-widok" id="haWidok"><div class="ha-muted">Ładowanie…</div></div>
           </div>
-          <div class="card ha-boks"><h3 style="margin:0 0 4px">Pytania od AI</h3><div id="haPytania" class="ha-muted">—</div></div>
-          <div class="card ha-boks"><h3 style="margin:0 0 4px">Maile z zamowienia@ do przypisania</h3><div id="haDost" class="ha-muted">—</div></div>
         </section>
       </div>
     </main>
@@ -120,14 +129,18 @@ function md(t){
 
 // ── czat ──
 function karta(m, a, i){
-  const stan = a.stan ? '<div class="ha-muted">'+({zatwierdzona:'✔ zatwierdzona', odrzucona:'✘ odrzucona', 'cofnięta':'↶ cofnięta'}[a.stan]||a.stan)+(a.kto?' – '+esc(a.kto):'')+(a.kiedy?' ('+esc(a.kiedy)+')':'')+'</div>' : '';
+  const odRazu = a.stan==='zatwierdzona' && /^AI/.test(a.kto||'');
+  const stan = a.stan ? '<div class="ha-muted">'+(odRazu ? '✔ zapisano od razu – '+esc(String(a.kto).replace(/^AI na polecenie:\s*/,'polecenie: ')) : ({zatwierdzona:'✔ zatwierdzona', odrzucona:'✘ odrzucona', 'cofnięta':'↶ cofnięta'}[a.stan]||a.stan)+(a.kto?' – '+esc(a.kto):''))+(a.kiedy?' ('+esc(a.kiedy.slice(11)||a.kiedy)+')':'')+'</div>' : '';
   if(a.typ==='widok') return '<div class="ha-karta stan">🎨 Zmieniono wygląd zakładki: '+esc(a.opis)+stan+(a.stan?'':'<div class="przyc" style="margin-top:4px"><button class="btn bt2" data-cofnij="'+m.id+':'+i+'">Cofnij wygląd</button></div>')+'</div>';
-  if(a.typ==='zlecenie') return '<div class="ha-karta stan">📝 Zlecenie zmiany <b>'+esc(a.numer)+'</b> w kolejce: '+esc(a.opis)+'</div>';
+  if(a.typ==='zlecenie') return '<a class="ha-karta stan" style="display:block;color:inherit;text-decoration:none" href="harmonogram_ai_karty.html#zatwierdz">📝 Zmiana w systemie – czeka na decyzję Kamila: '+esc(a.opis)+' ›</a>';
+  if(a.typ==='sugestia') return '<a class="ha-karta czeka" style="display:block;color:inherit;text-decoration:none" href="harmonogram_ai_karty.html#zatwierdz">💡 Sugestia AI – czeka na decyzję Kamila: '+esc(a.opis)+' ›</a>';
   const lista = (a.zmiany||[]).length ? '<ul>'+a.zmiany.map(z=>'<li>'+esc(z)+'</li>').join('')+'</ul>' : '';
   let przyc = '';
-  if(!a.stan) przyc = '<div class="przyc"><button class="btn" data-zatw="'+m.id+':'+i+'">Zatwierdź</button><button class="btn bt2" data-odrz="'+m.id+':'+i+'">Odrzuć</button></div>';
+  const mozna = !a.czeka_na || (S.ja && S.ja.zatwierdza);
+  if(!a.stan) przyc = mozna ? '<div class="przyc"><button class="btn" data-zatw="'+m.id+':'+i+'">Zatwierdź</button><button class="btn bt2" data-odrz="'+m.id+':'+i+'">Odrzuć</button></div>' : '<div class="ha-muted">⏳ Czeka na decyzję Kamila.</div>';
   else if(a.stan==='zatwierdzona') przyc = '<div class="przyc" style="margin-top:4px"><button class="btn bt2" data-cofnij="'+m.id+':'+i+'">Cofnij</button></div>';
-  return '<div class="ha-karta'+(a.stan?' stan':'')+'"><b>Propozycja:</b> '+esc(a.opis)+lista+stan+przyc+'</div>';
+  const nagl = a.stan==='zatwierdzona' ? '<b>Zapisano:</b> ' : !a.stan && a.czeka_na ? '<b>Do decyzji Kamila:</b> ' : '<b>Propozycja:</b> ';
+  return '<div class="ha-karta'+(a.stan?' stan':(a.czeka_na?' czeka':''))+'">'+nagl+esc(a.opis)+lista+stan+przyc+'</div>';
 }
 function wiadomosc(m){
   if(m.rola==='system') return '<div class="ha-m system" data-id="'+m.id+'">'+esc(m.tresc)+' · '+esc(m.kiedy.slice(11))+'</div>';
@@ -159,7 +172,7 @@ async function odswiezCzat(calosc){
   $h('haPracuje').classList.toggle('on', S.pracuje || S.czekam);
   if(S.pracuje && r.pracuje.kto) $h('haPracuje').textContent = 'AI pisze odpowiedź (dla: '+r.pracuje.kto+')…';
   if(!S.pracuje && S.czekam && r.wiadomosci.some(m=>m.rola!=='user')) S.czekam = false;
-  liczniki(r.liczniki); pytania(r.pytania);
+  liczniki(r.liczniki);
   $h('haKoszt').textContent = 'API: '+usd(r.liczniki.koszt_api.miesiac)+' / '+usd(r.liczniki.koszt_api.pula)+' USD w tym mies.';
   if(!r.klucz_api) $h('err').textContent = 'Brak klucza Claude API – czat nie odpowie.';
   if(calosc || nowyWidok || !S.widok || r.widok.wersja !== S.widok.wersja){ S.widok = r.widok; zakladki(); await dane(); }
@@ -191,37 +204,19 @@ $h('haLista').addEventListener('click', async e=>{
 });
 
 // ── liczniki, pytania, dostawy ──
+const LINKI = {pytania:'pytania', do_przypisania:'maile', do_zatwierdzenia:'zatwierdz'};
 function liczniki(l){
-  const cfg = (S.widok && S.widok.config.liczniki) || ['pytania','do_przypisania','dostawy_7dni','koszt_api'];
+  const n = Number(l.do_zatwierdzenia||0), z = $h('haZatw');
+  z.className = 'ha-zatw'+(n?'':' puste');
+  z.innerHTML = n ? '<b class="n">'+n+'</b><span><b>Do zatwierdzenia przez Kamila</b><br><span class="ha-muted">modernizacje, sugestie AI i zmiany czekające na decyzję</span></span><span class="dalej">Otwórz ›</span>'
+    : '<span>✔ Nic nie czeka na decyzję Kamila</span><span class="dalej">Otwórz ›</span>';
+  const cfg = ((S.widok && S.widok.config.liczniki) || ['pytania','do_przypisania','dostawy_7dni','koszt_api']).filter(k=>k!=='do_zatwierdzenia');
   $h('haLicz').innerHTML = cfg.map(k=>{
     if(k==='koszt_api'){ const c=l.koszt_api; return '<div class="'+(c.procent>=80?'alarm':'')+'" title="Wczoraj '+usd(c.wczoraj)+' USD · łącznie '+usd(c.lacznie)+' USD · prognoza na miesiąc '+usd(c.prognoza_miesiac)+' USD"><b>'+usd(c.miesiac)+' USD</b>'+esc(S.nazwyLicz[k]||k)+' ('+c.procent+'% z '+usd(c.pula)+')</div>'; }
-    return '<div class="'+((k==='pytania'||k==='do_przypisania')&&l[k]?'alarm':'')+'"><b>'+Number(l[k]||0)+'</b>'+esc(S.nazwyLicz[k]||k)+'</div>';
+    const kafel = '<div class="'+((k==='pytania'||k==='do_przypisania')&&l[k]?'alarm':'')+(LINKI[k]?' link':'')+'"><b>'+Number(l[k]||0)+'</b>'+esc(S.nazwyLicz[k]||k)+'</div>';
+    return LINKI[k] ? '<a href="harmonogram_ai_karty.html#'+LINKI[k]+'" title="Otwórz listę">'+kafel+'</a>' : kafel;
   }).join('');
 }
-function pytania(lista){
-  $h('haPytania').innerHTML = lista.length ? lista.map(p=>'<div class="ha-pyt"><div>'+esc(p.tresc)+'</div><div class="ha-muted">'+esc(p.utworzono)+(p.do_kogo!=='obaj'?' · do: '+esc(p.do_kogo):'')+(p.zrodlo==='poczta'?' · z poczty':'')+'</div>'
-    + '<div class="op">'+(p.opcje||[]).map(o=>'<button class="btn" data-pyt="'+p.id+'" data-odp="'+esc(o)+'">'+esc(o)+'</button>').join('')
-    + '<button class="btn bt2" data-pyt="'+p.id+'" data-inna="1">Inna odpowiedź…</button><button class="btn bt2" data-pyt="'+p.id+'" data-anuluj="1" title="Zamknij bez odpowiedzi">✕</button></div></div>').join('')
-    : '<span class="ha-muted">Brak otwartych pytań.</span>';
-}
-$h('haPytania').addEventListener('click', async e=>{
-  const b = e.target.closest('button[data-pyt]'); if(!b) return;
-  const id = Number(b.dataset.pyt); $h('err').textContent='';
-  try{
-    if(b.dataset.anuluj){ if(!confirm('Zamknąć pytanie bez odpowiedzi?')) return; await apiPost(API,{akcja:'pytanie_anuluj', id}); }
-    else { const odp = b.dataset.inna ? prompt('Twoja odpowiedź:') : b.dataset.odp; if(!odp) return; b.disabled=true;
-      await apiPost(API,{akcja:'pytanie_odpowiedz', id, odpowiedz:odp}); S.czekam = !/^#\d+|nie dotyczy/i.test(odp) || !!b.dataset.inna; }
-    await odswiezCzat(false); dostawy(); if(S.czekam) setTimeout(petla, 1500);
-  }catch(err){ $h('err').textContent = blad(err); b.disabled=false; }
-});
-async function dostawy(){
-  try{ const r = await apiGet(API+'?akcja=dostawy&do_przypisania=1');
-    $h('haDost').innerHTML = r.dostawy.length ? '<table class="ha-t"><thead><tr><th>Mail</th><th>Dostawca</th><th>Co</th><th>Termin</th></tr></thead><tbody>'
-      + r.dostawy.map(d=>'<tr><td>'+esc(d.mail_data||'')+'<br><span class="ha-muted">'+esc((d.mail_temat||'').slice(0,80))+'</span></td><td>'+esc(d.dostawca||'')+'</td><td>'+esc((d.co||'').slice(0,160))+'</td><td>'+esc(krotka(d.termin_dostawy))+'</td></tr>').join('')
-      + '</tbody></table><div class="ha-muted" style="margin-top:4px">Przypisz odpowiadając na pytanie powyżej albo w czacie („dostawa #… należy do zlecenia …”).</div>' : '<span class="ha-muted">Wszystko przypisane.</span>';
-  }catch(e){ $h('haDost').textContent = blad(e); }
-}
-
 // ── widoki z konfiguracji ──
 function zakladki(){
   const c = S.widok.config; if(!S.aktywny || !c.widoki.some(w=>w.id===S.aktywny)) S.aktywny = c.domyslny;
@@ -318,7 +313,7 @@ function rysujObc(w, D){
 }
 
 document.addEventListener('DOMContentLoaded', async ()=>{
-  try{ await odswiezCzat(true); dostawy(); S.timer = setTimeout(petla, 12000); }
+  try{ await odswiezCzat(true); S.timer = setTimeout(petla, 12000); }
   catch(e){ const m = blad(e); $h('err').textContent = /forbidden|tylko dla/i.test(m) ? 'Harmonogram AI jest dostępny tylko dla Kamila i Daniela.' : m; $h('haLista').innerHTML=''; $h('haWidok').innerHTML=''; }
 });
 </script>
