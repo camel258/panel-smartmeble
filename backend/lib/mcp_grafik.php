@@ -118,7 +118,7 @@ function mcp_narzedzia(): array {
       'inputSchema' => ['type' => 'object', 'properties' => ['opis' => ['type' => 'string'], 'wplaty' => ['type' => 'array', 'items' => ['type' => 'object']]], 'required' => ['wplaty']]],
     ['name' => 'zamowienia_zakoncz', 'description' => 'PODGLĄD zakończenia zamówień (przeniesienie do „zakończonych” z miesiącem rozliczenia); zapis narzędziem „zatwierdz”. zamowienia: [{zamowienie_id, rok?, miesiac?}] – bez roku/miesiąca: bieżący.',
       'inputSchema' => ['type' => 'object', 'properties' => ['opis' => ['type' => 'string'], 'zamowienia' => ['type' => 'array', 'items' => ['type' => 'object']]], 'required' => ['zamowienia']]],
-    ['name' => 'zatwierdz', 'description' => 'Zapisuje w panelu paczkę zmian przygotowaną przez grafik_zmien albo przypisania_zmien. Używaj TYLKO po wyraźnej zgodzie użytkownika na pokazany podgląd. Kod jest ważny 30 minut i działa raz.',
+    ['name' => 'zatwierdz', 'description' => 'Zapisuje w panelu paczkę zmian przygotowaną przez grafik_zmien albo przypisania_zmien. Używaj po zgodzie użytkownika na pokazany podgląd – stała zgoda (np. „zmiany grafiku zapisuj od razu”) też się liczy. Kod jest ważny 30 minut i działa raz.',
       'inputSchema' => ['type' => 'object', 'properties' => ['kod' => ['type' => 'string']], 'required' => ['kod']],
       'annotations' => ['destructiveHint' => true]],
     ['name' => 'historia', 'description' => 'Ostatnie zapisane paczki zmian z konektora (numer, kiedy, kto, opis, stan) – do sprawdzenia i ewentualnego cofnięcia.',
@@ -138,7 +138,9 @@ function mcp_narzedzia(): array {
       'annotations' => ['readOnlyHint' => true]],
     ['name' => 'harmonogram_etapy_zmien', 'description' => "PODGLĄD zmian etapów zleceń w Harmonogramie AI – niczego nie zapisuje; zwraca kod, zapis narzędziem „harmonogram_zatwierdz” po wyraźnej zgodzie użytkownika. zmiany: [{zamowienie_id, etap (rozpiska|zamowienie|dostawa|produkcja|montaz), plan_od?, plan_do?, fakt_od?, fakt_do?, godziny?, osoby?, status? (planowany|w_toku|zrobiony|przesuniety), notatka?, usun?: true}]. Podawaj tylko zmieniane pola.",
       'inputSchema' => ['type' => 'object', 'properties' => ['opis' => ['type' => 'string'], 'zmiany' => ['type' => 'array', 'items' => ['type' => 'object']]], 'required' => ['zmiany']]],
-    ['name' => 'harmonogram_zatwierdz', 'description' => 'Zapisuje propozycję z „harmonogram_etapy_zmien” (kod). TYLKO po wyraźnej zgodzie użytkownika. Informacja o zapisie pojawia się we wspólnym czacie w panelu i da się ją tam cofnąć.',
+    ['name' => 'harmonogram_dostawy_zmien', 'description' => "PODGLĄD zmian dostaw z poczty zamowienia@ (przypisanie maila/dostawy do zlecenia, termin, status) – zwraca kod, zapis narzędziem „harmonogram_zatwierdz”. Numery dostaw (dostawa_id) bierz z „harmonogram_przeglad” (pola dostawy i do_przypisania). zmiany: [{dostawa_id, zamowienie_id? (null = nie dotyczy żadnego zlecenia), termin_dostawy? (RRRR-MM-DD), status? (zamowione|potwierdzone|dostarczone|anulowane)}].",
+      'inputSchema' => ['type' => 'object', 'properties' => ['opis' => ['type' => 'string'], 'zmiany' => ['type' => 'array', 'items' => ['type' => 'object']]], 'required' => ['zmiany']]],
+    ['name' => 'harmonogram_zatwierdz', 'description' => 'Zapisuje propozycję z „harmonogram_etapy_zmien” albo „harmonogram_dostawy_zmien” (kod). Po zgodzie użytkownika – stała zgoda (np. „zmiany grafiku i dostaw zapisuj od razu”) też się liczy. Informacja o zapisie pojawia się we wspólnym czacie w panelu i da się ją tam cofnąć.',
       'inputSchema' => ['type' => 'object', 'properties' => ['kod' => ['type' => 'string']], 'required' => ['kod']],
       'annotations' => ['destructiveHint' => true]],
     ['name' => 'harmonogram_zlecenia', 'description' => 'Kolejka zleceń zmian w panelu (nowe funkcje, widoki, poprawki) – numer ZZ-NNNN, tytuł, kto zlecił, priorytet, status (nowe, w_realizacji, zrobione, odrzucone) i opis.',
@@ -179,6 +181,10 @@ function mcp_harm(PDO $pdo, array $user, string $nazwa, array $a): array {
         $w = harm_t_etapy_zmien($pdo, $user, $a);
         $w['PODGLAD'] = 'Nic jeszcze nie zapisano. Pokaż zmiany użytkownikowi; po jego zgodzie wywołaj „harmonogram_zatwierdz” z tym kodem.';
         return $w;
+      case 'harmonogram_dostawy_zmien':
+        $w = harm_t_dostawa_zmien($pdo, $user, $a);
+        $w['PODGLAD'] = 'Nic jeszcze nie zapisano. Zapis: „harmonogram_zatwierdz” z tym kodem (po zgodzie użytkownika albo od razu, jeśli dał stałą zgodę).';
+        return $w;
       case 'harmonogram_zatwierdz':
         $kod = (string)($a['kod'] ?? ''); $w = harm_zatwierdz($pdo, $user, $kod);
         $pdo->prepare("INSERT INTO harm_czat(user_id,autor,rola,tresc,utworzono) VALUES(?,?,'system',?,NOW())")
@@ -214,7 +220,7 @@ function mcp_wywolaj(PDO $pdo, array $user, string $nazwa, array $a): array {
     case 'zatwierdz': return mcp_t_zatwierdz($pdo, $user, $a);
     case 'historia': return mcp_t_historia($pdo, $a);
     case 'cofnij': return mcp_t_cofnij($pdo, $user, $a);
-    case 'harmonogram_czat': case 'harmonogram_napisz': case 'harmonogram_przeglad': case 'harmonogram_etapy_zmien':
+    case 'harmonogram_czat': case 'harmonogram_napisz': case 'harmonogram_przeglad': case 'harmonogram_etapy_zmien': case 'harmonogram_dostawy_zmien':
     case 'harmonogram_zatwierdz': case 'harmonogram_zlecenia': case 'harmonogram_zlecenie_dodaj': return mcp_harm($pdo, $user, $nazwa, $a);
   }
   throw new McpBlad("Nieznane narzędzie: {$nazwa}");
@@ -451,11 +457,20 @@ function mcp_t_zatwierdz(PDO $pdo, array $user, array $a): array {
     $pdo->commit();
   } catch (Throwable $e) { if ($pdo->inTransaction()) $pdo->rollBack(); throw $e; }
   if ($p['rodzaj'] === 'przypisania') mcp_historia_zamowien($pdo, $user, $po['dodaj'] ?? [], $przed['usun'] ?? [], (int)$p['id']);
+  if (empty($a['_bez_wpisu'])) mcp_wpis_harmonogramu($pdo, $user, '✔ ' . trim(explode(' ', trim((string)$user['full_name']))[0]) . ' zapisał(a) przez Claude: ' . $p['opis'] . ' (paczka ' . (int)$p['id'] . ', cofnięcie: narzędzie „cofnij”)');
   if (isset($logZam)) { mcp_zapisz_log_zam($pdo, $user, $logZam);
     return ['ZAPISANO' => true, 'paczka' => (int)$p['id'], 'opis' => $p['opis'], 'liczba' => $liczZam, 'cofanie' => 'W razie pomyłki: narzędzie „cofnij” z numerem paczki ' . $p['id'] . '.']; }
   return ['ZAPISANO' => true, 'paczka' => (int)$p['id'], 'opis' => $p['opis'],
     'liczba' => ['dodane' => count($po['dodaj'] ?? []), 'zmienione' => count($po['zmien'] ?? []), 'usuniete' => count($przed['usun'] ?? [])],
     'cofanie' => 'W razie pomyłki: narzędzie „cofnij” z numerem paczki ' . $p['id'] . '.'];
+}
+/** Informacja we wspólnym czacie Harmonogramu AI o zmianie zrobionej konektorem (tylko Kamil i Daniel). Błąd nie psuje zapisu. */
+function mcp_wpis_harmonogramu(PDO $pdo, array $user, string $t): void {
+  try {
+    require_once __DIR__ . '/harmonogram.php';
+    if (!harm_moze($user) || $pdo->query("SHOW TABLES LIKE 'harm_czat'")->fetchColumn() === false) return;
+    $pdo->prepare("INSERT INTO harm_czat(user_id,autor,rola,tresc,utworzono) VALUES(?,?,'system',?,NOW())")->execute([(int)$user['id'], $user['full_name'], mb_substr($t, 0, 1000)]);
+  } catch (Throwable $e) { error_log('[panel] mcp wpis harmonogramu: ' . $e->getMessage()); }
 }
 function mcp_historia_zamowien(PDO $pdo, array $user, array $dodane, array $usuniete, int $paczka): void {
   if (!function_exists('order_audit_log')) require_once __DIR__ . '/order_audit.php';

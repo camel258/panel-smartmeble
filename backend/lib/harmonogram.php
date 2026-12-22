@@ -592,7 +592,7 @@ function harm_akcja_po_podgladzie(PDO $pdo, array $user, array &$akcje, array $a
     return ['CZEKA_NA_KAMILA' => true, 'opis' => $akcja['opis'], 'zmiany' => $zmiany,
       'informacja' => 'Nic nie zapisano – ta zmiana czeka na decyzję Kamila (pasek „Do zatwierdzenia przez Kamila”). Krótko ją opisz i napisz, że czeka na Kamila.'];
   }
-  if ($akcja['typ'] === 'mcp') $akcja['paczka'] = (int)mcp_t_zatwierdz($pdo, $user, ['kod' => $akcja['kod']])['paczka'];
+  if ($akcja['typ'] === 'mcp') $akcja['paczka'] = (int)mcp_t_zatwierdz($pdo, $user, ['kod' => $akcja['kod'], '_bez_wpisu' => true])['paczka'];
   else harm_zatwierdz($pdo, $user, $akcja['kod']);
   $akcja['stan'] = 'zatwierdzona'; $akcja['kto'] = 'AI na polecenie: ' . harm_imie($user); $akcja['kiedy'] = date('Y-m-d H:i');
   $akcje[] = $akcja;
