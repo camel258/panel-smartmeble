@@ -58,6 +58,7 @@ try {
     }
     if ($akcja === 'kolejka') { $s = (string)($_GET['stanowisko'] ?? 'oklejarka'); json_ok(['kolejka' => przeb_kolejka($pdo, $s), 'zrobione' => przeb_kolejka($pdo, $s, true), 'etapy_lakier' => PRZEB_ETAPY_LAKIER]); }
     if ($akcja === 'pytania') json_ok(['pytania' => array_values(array_filter(przeb_pytania($pdo), fn($p) => acc_can_order($pdo, $me, (int)$p['order_id'])))]);
+    if ($akcja === 'sprawy') { $tylkoKierownictwo(); json_ok(['sprawy' => $pdo->query("SELECT * FROM przeb_sprawy ORDER BY stan='otwarta' DESC, termin IS NULL, termin, id LIMIT 300")->fetchAll(PDO::FETCH_ASSOC)]); }
     if ($akcja === 'stanowiska') { $tylkoKierownictwo(); json_ok(['stanowiska' => $pdo->query('SELECT id, nazwa, rodzaj, aktywny, osoby, osoby_dzien, ostatnio, utworzono FROM przeb_stanowiska ORDER BY id')->fetchAll(PDO::FETCH_ASSOC), 'rodzaje' => PRZEB_STANOWISKA, 'normy' => przeb_normy($pdo)]); }
     json_err('bad_request', 400, ['details' => 'Nieznana akcja.']);
   }
@@ -120,6 +121,12 @@ try {
     $pdo->prepare('INSERT INTO przeb_pytania(order_id,rodzaj,tresc,do_user_id,utworzono) VALUES(?,?,?,?,NOW())')->execute([$oid, ($body['rodzaj'] ?? '') === 'klient' ? 'klient' : 'pytanie', mb_substr($t, 0, 1000), przeb_podpisujacy_user($pdo, (int)$z['contract_signer_id'] ?: null)]);
     json_ok(['ok' => true]);
   }
+  // sprawy otwarte wdrożenia (przypominajka) – kierownictwo
+  if ($akcja === 'sprawa_dodaj') { if (!$admin) json_err('forbidden', 403); $t = trim((string)($body['tresc'] ?? '')); if ($t === '') json_err('bad_request', 422, ['details' => 'Wpisz sprawę.']);
+    json_ok(['id' => przeb_sprawa_dodaj($pdo, $t, (string)($body['kto'] ?? 'kamil'), preg_match('/^\d{4}-\d{2}-\d{2}$/', (string)($body['termin'] ?? '')) ? $body['termin'] : null, 'panel: ' . $me['full_name'])]); }
+  if ($akcja === 'sprawa_stan') { if (!$admin) json_err('forbidden', 403); $z = !empty($body['zamknij']);
+    $pdo->prepare("UPDATE przeb_sprawy SET stan=?, zamknieto=IF(?,NOW(),NULL), zamknal=IF(?,?,NULL) WHERE id=?")->execute([$z ? 'zrobiona' : 'otwarta', $z, $z, $me['full_name'], (int)($body['id'] ?? 0)]);
+    json_ok(['ok' => true]); }
   // kolejki stanowisk – układa Daniel / biuro
   if (in_array($akcja, ['kolejka_akcja', 'kolejka_przesun', 'kolejka_dodaj', 'kolejka_usun', 'kolejka_uzupelnij', 'kolejka_ustaw'], true)) $tylkoKierownictwo();
   if ($akcja === 'kolejka_akcja') json_ok(['ok' => true, 'pozycja' => przeb_stanowisko_akcja($pdo, (int)($body['id'] ?? 0), (string)($body['co'] ?? ''), $me['full_name'] . ' (panel)', (string)($body['tekst'] ?? ''))]);

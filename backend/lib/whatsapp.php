@@ -173,9 +173,18 @@ function wa_transkrybuj(string $plik): string {
 
 // ── AI: raport z wiadomości montera ──
 const WA_RAPORT_SCHEMAT = ['type' => 'object', 'additionalProperties' => false,
-  'required' => ['rodzaj', 'jezyk', 'raporty', 'odpowiedz', 'do_biura'],
+  'required' => ['rodzaj', 'jezyk', 'raporty', 'produkcja', 'odpowiedz', 'do_biura'],
   'properties' => [
-    'rodzaj' => ['type' => 'string', 'enum' => ['raport', 'uzupelnienie', 'pytanie_montera', 'inne']],
+    'rodzaj' => ['type' => 'string', 'enum' => ['raport', 'uzupelnienie', 'produkcja', 'pytanie_montera', 'inne']],
+    'produkcja' => ['type' => 'array', 'description' => 'zgłoszenia z warsztatu (CNC, oklejarka, lakiernia, skręcanie); pusta gdy brak', 'items' => ['type' => 'object', 'additionalProperties' => false,
+      'required' => ['zlecenie_id', 'stanowisko', 'akcja', 'etap', 'opis'],
+      'properties' => [
+        'zlecenie_id' => ['type' => ['integer', 'null'], 'description' => 'z listy zleceń w kontekście; null gdy niepewne (wtedy dopytaj)'],
+        'stanowisko' => ['type' => 'string', 'enum' => ['cnc', 'oklejarka', 'lakiernia', 'skrecanie']],
+        'akcja' => ['type' => 'string', 'enum' => ['zaczynam', 'skonczone', 'czesc', 'problem', 'etap']],
+        'etap' => ['type' => 'string', 'enum' => ['brak', 'szlif', 'podklad', 'schniecie_podkladu', 'lakier', 'schniecie_lakieru', 'polerowanie', 'kontrola', 'pakowanie'], 'description' => 'tylko lakiernia przy akcja=etap: etap, który się TERAZ zaczyna; inaczej brak'],
+        'opis' => ['type' => 'string', 'description' => 'po polsku: dla czesc – czego brakuje; dla problem – na czym polega; inaczej krótko lub pusty'],
+      ]]],
     'jezyk' => ['type' => 'string', 'description' => 'kod języka montera: pl, uk, en, ru…'],
     'raporty' => ['type' => 'array', 'items' => ['type' => 'object', 'additionalProperties' => false,
       'required' => ['aktualizuj_raport_id', 'zlecenie_id', 'zlecenie_pewne', 'dzien', 'podsumowanie', 'zrobione', 'postep_procent', 'problemy', 'materialy', 'do_dorobienia', 'pytanie_do_montera'],
@@ -205,7 +214,11 @@ function wa_system(): string {
     . "- Odpowiedź do montera: w JEGO języku (polski, ukraiński, angielski…), 1–3 krótkie zdania, rzeczowo, bez formułek; potwierdź co zapisałeś (klient, postęp, ile rzeczy do dorobienia) i ewentualnie zadaj JEDNO pytanie. Bez numerów technicznych.\n"
     . "- Gdy monter o coś prosi lub pyta biuro (materiał, decyzja, klient niezadowolony, problem z dojazdem) – wpisz to w do_biura i napisz mu (w jego języku), że przekazałeś do biura. Nie obiecuj terminów. Imiona pisz w języku odpowiedzi albo wcale.\n"
     . "- Prośba o usunięcie danych („usuń moje dane”, „delete my data”) – wpisz do do_biura i potwierdź, że przekazałeś.\n"
-    . "- rodzaj=inne (np. powitanie, „ok”, „dzięki”) – raporty puste, krótka uprzejma odpowiedź albo pusta odpowiedź, gdy nic nie trzeba odpisywać.";
+    . "- rodzaj=inne (np. powitanie, „ok”, „dzięki”) – raporty puste, krótka uprzejma odpowiedź albo pusta odpowiedź, gdy nic nie trzeba odpisywać.\n"
+    . "PRODUKCJA (warsztat): piszą też pracownicy CNC (cięcie), oklejarki, lakierni i skręcania, np. „okleiłem Nowak”, „zaczynamy oklejać Kowalski”, „pocięte Wiwatowski”, „Pałka fronty po podkładzie”, „skręcona kuchnia Małek”, „brak obrzeża do Rybak”. "
+    . "Wtedy rodzaj=produkcja, raporty puste, a w produkcja po jednej pozycji na zlecenie: stanowisko (cnc/oklejarka/lakiernia/skrecanie), akcja: zaczynam | skonczone | czesc (skończone częściowo – w opisie czego brak) | problem (w opisie co) | etap (lakiernia: zaczyna się podany etap: szlif, podklad, schniecie_podkladu, lakier, schniecie_lakieru, polerowanie, kontrola, pakowanie; „po podkładzie / pomalowane podkładem” = schniecie_podkladu, „polakierowane” = schniecie_lakieru, „gotowe / spakowane” = akcja skonczone). "
+    . "Stanowisko wynikaj z treści albo z tego, kto pisze (lista stanowisk i zleceń niżej). Zlecenie dopasuj po nazwisku klienta do listy zleceń w produkcji; gdy pasuje kilka lub żadne – zlecenie_id null i dopytaj. Problem z produkcji wpisz też do do_biura. "
+    . "Odpowiedz krótko w języku pracownika, potwierdzając co odnotowałeś (np. „Zapisane: Nowak – oklejone ✔”).";
 }
 /** Kontekst dla AI: grafik montera (wczoraj, dziś, jutro), dzisiejsze raporty, ostatnie wiadomości. */
 function wa_kontekst(PDO $pdo, array $n, string $tel): string {
@@ -220,9 +233,46 @@ function wa_kontekst(PDO $pdo, array $n, string $tel): string {
   $st = $pdo->prepare("SELECT id, order_id, podsumowanie, zrobione, postep, problemy, materialy FROM harm_raporty WHERE telefon=? AND utworzono > NOW() - INTERVAL 20 HOUR ORDER BY id"); $st->execute([$tel]);
   $r = $st->fetchAll(PDO::FETCH_ASSOC);
   if ($r) $o .= "Dzisiejsze raporty tego montera:\n" . implode("\n", array_map(fn($x) => "- raport {$x['id']} (zlecenie " . ($x['order_id'] ?: '?') . "): {$x['podsumowanie']} | zrobione: {$x['zrobione']} | postęp: " . ($x['postep'] ?? '?') . "% | problemy: {$x['problemy']} | materiały: {$x['materialy']}", $r)) . "\n";
+  $o .= wa_kontekst_produkcji($pdo);
   $st = $pdo->prepare("SELECT kierunek, typ, COALESCE(transkrypcja, tekst) t, DATE_FORMAT(kiedy,'%H:%i') g FROM wa_wiadomosci WHERE telefon=? AND stan NOT IN ('gotowa','nowa') AND kiedy > NOW() - INTERVAL 2 DAY ORDER BY id DESC LIMIT 12"); $st->execute([$tel]);
   $h = array_reverse($st->fetchAll(PDO::FETCH_ASSOC));
   if ($h) $o .= "Wcześniejsza rozmowa (kontekst):\n" . implode("\n", array_map(fn($x) => "[{$x['g']}] " . ($x['kierunek'] === 'in' ? 'monter' : 'my') . ": " . harm_skrot($x['t'] ?: "[{$x['typ']}]", 400), $h)) . "\n";
+  return $o;
+}
+/** Zlecenia w produkcji (montaż w ciągu 6 tygodni) ze stanem stanowisk – żeby AI dopasowało „okleiłem Nowak” do zlecenia. */
+function wa_kontekst_produkcji(PDO $pdo): string {
+  require_once __DIR__ . '/przebieg.php'; przeb_schemat($pdo);
+  $zl = $pdo->query("SELECT o.id, TRIM(CONCAT(COALESCE(o.client_first_name,''),' ',COALESCE(o.client_last_name,''))) klient, o.install_city miasto, COALESCE(o.install_date_new,o.install_date) montaz
+    FROM orders o WHERE COALESCE(o.is_deleted,0)=0 AND COALESCE(o.is_finished,0)=0 AND COALESCE(o.install_date_new,o.install_date) BETWEEN CURDATE() - INTERVAL 7 DAY AND CURDATE() + INTERVAL 49 DAY ORDER BY montaz LIMIT 80")->fetchAll(PDO::FETCH_ASSOC);
+  if (!$zl) return '';
+  $kol = []; foreach ($pdo->query("SELECT order_id, stanowisko, stan, etap FROM przeb_kolejka WHERE stan<>'skonczone' OR koniec_at > NOW() - INTERVAL 3 DAY")->fetchAll(PDO::FETCH_ASSOC) as $k) $kol[(int)$k['order_id']][] = $k['stanowisko'] . ':' . $k['stan'] . ($k['etap'] ? '/' . $k['etap'] : '');
+  return "Zlecenia w produkcji (id: klient, miasto, montaż; stany stanowisk):\n" . implode("\n", array_map(fn($z) => "- {$z['id']}: {$z['klient']}" . ($z['miasto'] ? ", {$z['miasto']}" : '') . ", montaż {$z['montaz']}" . (isset($kol[(int)$z['id']]) ? ' [' . implode(', ', $kol[(int)$z['id']]) . ']' : ''), $zl)) . "\n";
+}
+/** Zgłoszenia produkcji z WhatsApp → kolejki stanowisk / lista kontrolna. Zwraca opisy do dziennika (błędy idą do biura). */
+function wa_zapisz_produkcje(PDO $pdo, array $prod, string $autor): array {
+  require_once __DIR__ . '/przebieg.php'; przeb_schemat($pdo);
+  $o = [];
+  foreach ($prod as $p) {
+    $oid = (int)($p['zlecenie_id'] ?? 0); if (!$oid) continue;
+    $st = $pdo->prepare('SELECT id FROM orders WHERE id=? AND COALESCE(is_deleted,0)=0'); $st->execute([$oid]); if (!$st->fetchColumn()) continue;
+    $kto = $autor . ' (WhatsApp)'; $s = (string)$p['stanowisko']; $a = (string)$p['akcja']; $opis = trim((string)($p['opis'] ?? ''));
+    try {
+      if ($s === 'skrecanie') {
+        if (in_array($a, ['skonczone', 'czesc'], true)) przeb_checklista_ustaw($pdo, $oid, 'zamontowane_warsztat', true, $kto);
+        if ($a === 'problem') harm_pytanie_dodaj($pdo, "Skręcanie – problem przy zleceniu " . harm_klient($pdo, $oid) . ": $opis", $oid, [], 'daniel', 'whatsapp');
+        harm_zmiana_zapisz($pdo, null, 'whatsapp', 'produkcja', 'Skręcanie: ' . ['zaczynam' => 'zaczęto', 'skonczone' => 'skręcone', 'czesc' => 'skręcone częściowo', 'problem' => 'PROBLEM', 'etap' => 'w toku'][$a] . ' – ' . harm_klient($pdo, $oid) . ($opis !== '' ? " ($opis)" : '') . ' · ' . $kto, [], null, null, [$oid]);
+        $o[] = "skręcanie $oid: $a"; continue;
+      }
+      if (!isset(PRZEB_STANOWISKA[$s])) continue;
+      $st = $pdo->prepare("SELECT id FROM przeb_kolejka WHERE stanowisko=? AND order_id=? ORDER BY stan='skonczone', id DESC LIMIT 1"); $st->execute([$s, $oid]); $kid = (int)$st->fetchColumn();
+      if (!$kid) { $pdo->prepare("INSERT INTO przeb_kolejka(stanowisko,order_id,poz,stan,etap,utworzono,kto) VALUES(?,?,5,'czeka',?,NOW(),?)")->execute([$s, $oid, $s === 'lakiernia' ? 'szlif' : null, $kto]); $kid = (int)$pdo->lastInsertId(); }
+      if ($s === 'lakiernia' && $a === 'etap' && !empty($p['etap']) && $p['etap'] !== 'brak') { przeb_lakier_etap($pdo, $kid, (string)$p['etap'], $kto); $o[] = "lakiernia $oid: {$p['etap']}"; continue; }
+      if ($s === 'lakiernia' && $a === 'skonczone') { przeb_lakier_etap($pdo, $kid, 'gotowe', $kto); $o[] = "lakiernia $oid: gotowe"; continue; }
+      $akcja = ['zaczynam' => 'zaczynam', 'skonczone' => 'skonczone', 'czesc' => 'skonczone', 'problem' => 'problem', 'etap' => 'zaczynam'][$a] ?? null; if (!$akcja) continue;
+      przeb_stanowisko_akcja($pdo, $kid, $akcja, $kto, $a === 'czesc' ? 'część: ' . $opis : ($a === 'problem' ? ($opis ?: 'zgłoszony problem') : ''));
+      $o[] = "$s $oid: $a";
+    } catch (Throwable $e) { harm_pytanie_dodaj($pdo, "WhatsApp od $autor – nie udało się zapisać ($s, zlecenie $oid, $a): " . $e->getMessage(), $oid, [], 'daniel', 'whatsapp'); }
+  }
   return $o;
 }
 /** Paczka nowych wiadomości jednego montera → raport(y), odpowiedź, pytanie do biura. */
@@ -274,6 +324,7 @@ function wa_zapisz_wynik(PDO $pdo, string $tel, ?array $n, array $wiad, array $j
       null, null, $oid ? [$oid] : []);
     $ids[] = $rid;
   }
+  if (!empty($j['produkcja'])) wa_zapisz_produkcje($pdo, (array)$j['produkcja'], $autor);
   if (!empty($j['do_biura'])) harm_pytanie_dodaj($pdo, "WhatsApp od {$autor}: " . $j['do_biura'], ($ids && ($o = $pdo->query('SELECT order_id FROM harm_raporty WHERE id=' . (int)$ids[0])->fetchColumn())) ? (int)$o : null, [], 'daniel', 'whatsapp');
   $pdo->prepare('UPDATE wa_wiadomosci SET stan=?, raport_id=? WHERE id IN (' . implode(',', array_map(fn($w) => (int)$w['id'], $wiad)) . ')')->execute(['przetworzona', $ids[0] ?? null]);
   $odp = trim((string)$j['odpowiedz']);

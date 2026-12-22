@@ -51,6 +51,27 @@ function przeb_schemat(PDO $pdo): void {
     tresc VARCHAR(1000) NOT NULL, do_user_id INT UNSIGNED NULL, stan VARCHAR(12) NOT NULL DEFAULT 'otwarte', odpowiedz TEXT NULL, odp_kto VARCHAR(120) NULL, odp_kiedy DATETIME NULL,
     utworzono DATETIME NOT NULL, KEY (order_id), KEY (stan))$t");
   $pdo->exec("CREATE TABLE IF NOT EXISTS przeb_alerty (klucz VARCHAR(120) PRIMARY KEY, kiedy DATETIME NOT NULL)$t");
+  // sprawy otwarte wdrożenia (przypominajka dla Kamila/Daniela – codziennie w porannym mailu, zakładka „Do zrobienia”)
+  $pdo->exec("CREATE TABLE IF NOT EXISTS przeb_sprawy (id INT AUTO_INCREMENT PRIMARY KEY, tresc VARCHAR(500) NOT NULL, kto VARCHAR(20) NOT NULL DEFAULT 'kamil',
+    termin DATE NULL, stan VARCHAR(12) NOT NULL DEFAULT 'otwarta', zrodlo VARCHAR(60) NULL, utworzono DATETIME NOT NULL, zamknieto DATETIME NULL, zamknal VARCHAR(120) NULL, INDEX(stan))$t");
+}
+const PRZEB_SPRAWY_KTO = ['kamil' => 1, 'daniel' => 2, 'obaj' => 0, 'claude' => -1];
+function przeb_sprawa_dodaj(PDO $pdo, string $tresc, string $kto = 'kamil', ?string $termin = null, string $zrodlo = 'claude'): int {
+  if (!isset(PRZEB_SPRAWY_KTO[$kto])) $kto = 'kamil';
+  $pdo->prepare("INSERT INTO przeb_sprawy(tresc,kto,termin,zrodlo,utworzono) VALUES(?,?,?,?,NOW())")->execute([mb_substr(trim($tresc), 0, 500), $kto, $termin ?: null, $zrodlo]);
+  return (int)$pdo->lastInsertId();
+}
+/** Lista spraw do porannego maila: [user_id => html]. */
+function przeb_sprawy_mail(PDO $pdo): array {
+  $r = $pdo->query("SELECT * FROM przeb_sprawy WHERE stan='otwarta' ORDER BY termin IS NULL, termin, id")->fetchAll(PDO::FETCH_ASSOC);
+  $o = [];
+  foreach ([1 => ['kamil', 'obaj', 'claude'], 2 => ['daniel', 'obaj']] as $uid => $kto) {
+    $l = array_filter($r, fn($x) => in_array($x['kto'], $kto, true)); if (!$l) continue;
+    $o[$uid] = '<p><b>Sprawy otwarte (' . count($l) . ')</b> – <a href="https://panel.smartmeble.pl/frontend/przebieg.html#sprawy">odhacz w panelu</a>:</p><ul>' . implode('', array_map(fn($x) => '<li>'
+      . htmlspecialchars($x['tresc']) . ($x['kto'] === 'claude' ? ' <i>(po mojej stronie, czekam na Ciebie)</i>' : ($x['kto'] === 'obaj' ? ' <i>(Kamil i Daniel)</i>' : ''))
+      . ($x['termin'] ? ' – <b>do ' . przeb_krotko($x['termin']) . ($x['termin'] < przeb_dzis() ? ' (po terminie)' : '') . '</b>' : '') . '</li>', $l)) . '</ul>';
+  }
+  return $o;
 }
 
 // ───────────────────────── pomocnicze ─────────────────────────
@@ -339,6 +360,18 @@ function przeb_stanowisko_akcja(PDO $pdo, int $id, string $akcja, string $kto, s
   return przeb_kolejka_rek($pdo, $id);
 }
 
+/** Lakiernia: ustawia wprost etap (np. z WhatsApp „fronty po podkładzie”); „gotowe” kończy pozycję. */
+function przeb_lakier_etap(PDO $pdo, int $id, string $etap, string $kto): void {
+  $k = przeb_kolejka_rek($pdo, $id); $N = przeb_normy($pdo); $oid = (int)$k['order_id'];
+  if ($etap === 'gotowe') $pdo->prepare("UPDATE przeb_kolejka SET stan='skonczone', etap='gotowe', schnie_do=NULL, koniec_at=NOW(), start_at=COALESCE(start_at,NOW()) WHERE id=?")->execute([$id]);
+  else {
+    if (!isset(PRZEB_ETAPY_LAKIER[$etap])) throw new PrzebBlad('Nieznany etap lakierni.');
+    $h = $etap === 'schniecie_podkladu' ? $N['schniecie_podkladu_h'] : ($etap === 'schniecie_lakieru' ? $N['schniecie_lakieru_h'] : 0);
+    $pdo->prepare("UPDATE przeb_kolejka SET stan='w_toku', etap=?, schnie_do=?, start_at=COALESCE(start_at,NOW()) WHERE id=?")->execute([$etap, $h ? date('Y-m-d H:i:s', time() + $h * 3600) : null, $id]);
+  }
+  harm_zmiana_zapisz($pdo, null, 'whatsapp', 'produkcja', 'Lakiernia: ' . ($etap === 'gotowe' ? 'fronty gotowe' : PRZEB_ETAPY_LAKIER[$etap]) . ' – ' . harm_klient($pdo, $oid) . ' · ' . $kto, [], null, null, [$oid]);
+}
+
 // ───────────────────────── stanowiska (ekran przy maszynie) ─────────────────────────
 function przeb_stanowisko_nowe(PDO $pdo, string $rodzaj, string $nazwa): array {
   if (!isset(PRZEB_STANOWISKA[$rodzaj])) throw new PrzebBlad('Nieznane stanowisko.');
@@ -568,6 +601,7 @@ function przeb_poranek(PDO $pdo): array {
     $u = (int)$p['do_user_id']; $t = '<p>Czeka ' . (int)$p['n'] . ' pytań z umów, które podpisałeś (dłużej niż 2 dni). <a href="https://panel.smartmeble.pl/frontend/przebieg.html#pytania">Otwórz pytania</a></p>';
     if (isset($o[$u])) $o[$u][1] .= $t; else $o[$u] = ['Pytania z umów czekają', $t];
   }
+  foreach (przeb_sprawy_mail($pdo) as $u => $t) { if (isset($o[$u])) $o[$u][1] .= $t; else $o[$u] = ['Sprawy otwarte', $t]; }
   return $o;
 }
 function przeb_piatek(PDO $pdo): string {

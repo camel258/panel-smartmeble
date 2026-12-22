@@ -54,7 +54,7 @@ const kr = d => { if(!d) return ''; const x = new Date(String(d).slice(0,10)+'T1
 const godz = d => d ? String(d).slice(8,10)+'.'+String(d).slice(5,7)+' '+String(d).slice(11,16) : '';
 function blad(e){ let m=String(e&&e.message||e); try{ const j=JSON.parse(m); m=j.details||j.error||m; }catch(_){} return m; }
 const API = 'przebieg.php';
-const ZAKL = [['tablica','Tablica zleceń'],['zamowienia','Do zamówienia'],['oklejarka','Oklejarka'],['lakiernia','Lakiernia'],['cnc','CNC'],['pytania','Pytania z umów'],['ustawienia','Stanowiska i normy']];
+const ZAKL = [['tablica','Tablica zleceń'],['zamowienia','Do zamówienia'],['oklejarka','Oklejarka'],['lakiernia','Lakiernia'],['cnc','CNC'],['pytania','Pytania z umów'],['sprawy','Do zrobienia'],['ustawienia','Stanowiska i normy']];
 const OPIS = {ok:'na czas', w_toku:'w toku', due:'termin w ciągu 7 dni', late:'spóźnione', todo:'na czas'};
 let akt = 'tablica', T = null;
 
@@ -62,7 +62,7 @@ function zakladki(licz){ $('zakl').innerHTML = ZAKL.map(([k,n])=>'<a href="#'+k+
 async function pokaz(){
   akt = (location.hash||'#tablica').slice(1); if(!ZAKL.some(z=>z[0]===akt)) akt='tablica';
   zakladki(); $('err').textContent=''; $('widok').onclick=null;
-  try{ await ({tablica, zamowienia, oklejarka:()=>kolejka('oklejarka'), lakiernia:()=>kolejka('lakiernia'), cnc:()=>kolejka('cnc'), pytania, ustawienia})[akt](); }
+  try{ await ({tablica, zamowienia, oklejarka:()=>kolejka('oklejarka'), lakiernia:()=>kolejka('lakiernia'), cnc:()=>kolejka('cnc'), pytania, sprawy, ustawienia})[akt](); }
   catch(e){ const m=blad(e); $('widok').innerHTML='<div class="err">'+E(/forbidden|403/i.test(m)?'Ta strona jest dla biura, technologów i kierownictwa.':m)+'</div>'; }
 }
 addEventListener('hashchange', pokaz);
@@ -173,6 +173,23 @@ async function pytania(){
   $('widok').onclick = e=>{ const b=e.target.closest('button'); if(!b) return;
     if(b.dataset.odp) rob(()=>apiPost(API,{akcja:'pytanie_odpowiedz', id:Number(b.dataset.odp), odpowiedz:$('odp'+b.dataset.odp).value}));
     if(b.dataset.zb) rob(()=>apiPost(API,{akcja:'pytanie_odpowiedz', id:Number(b.dataset.zb), zbedne:1})); };
+}
+
+// ── Sprawy otwarte wdrożenia – przypominane codziennie w porannym mailu ──
+const KTO = {kamil:'Kamil', daniel:'Daniel', obaj:'Kamil i Daniel', claude:'Claude (czeka na Was)'};
+async function sprawy(){
+  const r = await apiGet(API+'?akcja=sprawy'); const dz = new Date(); const dzis = dz.getFullYear()+'-'+String(dz.getMonth()+1).padStart(2,'0')+'-'+String(dz.getDate()).padStart(2,'0');
+  const otw = r.sprawy.filter(x=>x.stan==='otwarta'), zr = r.sprawy.filter(x=>x.stan!=='otwarta').slice(0,40);
+  const wiersz = x=>'<div class="pyt" style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" data-sp="'+x.id+'" '+(x.stan!=='otwarta'?'checked':'')+' style="margin-top:3px;width:18px;height:18px">'
+    + '<div style="flex:1"><div'+(x.stan!=='otwarta'?' style="text-decoration:line-through;opacity:.6"':'')+'>'+E(x.tresc)+'</div><div class="m">'+E(KTO[x.kto]||x.kto)
+    + (x.termin?' · <b'+(x.termin<dzis&&x.stan==='otwarta'?' style="color:#dc2626"':'')+'>do '+E(x.termin)+'</b>':'')+' · od '+E(String(x.utworzono).slice(0,10))+(x.zamknal?' · odhaczył: '+E(x.zamknal):'')+'</div></div></div>';
+  let h = '<div class="m" style="margin-bottom:8px">Etapy budowy systemu i decyzje, które czekają. Otwarte sprawy przychodzą codziennie w porannym mailu, dopóki ich nie odhaczysz.</div>';
+  h += '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px"><input type="text" id="spT" style="flex:1;min-width:240px" placeholder="Nowa sprawa"><select id="spK">'+Object.entries(KTO).map(([k,n])=>'<option value="'+k+'">'+n+'</option>').join('')+'</select><input type="date" id="spD"><button class="b2 g" data-dod="1">Dodaj</button></div>';
+  h += otw.length ? otw.map(wiersz).join('') : '<div class="m">Wszystko zrobione.</div>';
+  if(zr.length) h += '<div class="grp">Zrobione</div>'+zr.map(wiersz).join('');
+  $('widok').innerHTML = h;
+  $('widok').onclick = e=>{ const c=e.target.closest('[data-sp]'); if(c) return rob(()=>apiPost(API,{akcja:'sprawa_stan', id:Number(c.dataset.sp), zamknij:c.checked?1:0}));
+    if(e.target.closest('[data-dod]')) rob(()=>apiPost(API,{akcja:'sprawa_dodaj', tresc:$('spT').value, kto:$('spK').value, termin:$('spD').value})); };
 }
 
 // ── Stanowiska (ekrany przy maszynach) i normy ──
