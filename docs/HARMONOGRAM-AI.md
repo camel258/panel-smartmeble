@@ -25,3 +25,11 @@ Zakładka `frontend/harmonogram_ai.html` (menu Planowanie → Harmonogram AI), t
 
 ## Cron
 `/etc/cron.d/panel-smartmeble-harmonogram`, log `/var/log/panel-smartmeble-harmonogram.log`.
+
+## Etap C – Przebieg zleceń (22.12.2026)
+Plan: `docs/plan-przebieg-zlecenia.html`. Kod: `backend/lib/przebieg.php`, API `backend/api/przebieg.php` (panel) i `backend/api/stanowisko.php` (ekran przy maszynie, klucz w nagłówku X-Stanowisko), cron `backend/cli/przebieg.php` (`/etc/cron.d/panel-smartmeble-przebieg`, log `/var/log/panel-smartmeble-przebieg.log`).
+- 10 kroków (umowa, pomiar, rozpiska, zamówienie, dostawa, cięcie, oklejanie, lakiernia, skręcanie, montaż); terminy wstecz od montażu wg norm (`harm_stan.przeb_normy`, domyślnie M-21/M-20/M-14/M-10/M-7/M-7/M-1). Stan liczony z listy kontrolnej (order_checklists), statusu zlecenia, listy materiałów, dostaw z maili i kolejek; zlecenia z rozpoczętym montażem mają wcześniejsze kroki zaliczone.
+- Tabele: przeb_zlecenia, przeb_materialy, przeb_kolejka, przeb_stanowiska (token sha256), przeb_analizy, przeb_pytania, przeb_alerty.
+- Strony: `przebieg.html` (tablica, do zamówienia, kolejki oklejarka/lakiernia/CNC, pytania z umów, stanowiska i normy), sekcja na karcie zamówienia (`assets/js/przebieg_karta.js`), `stanowisko.html` (kiosk; adres z #t=KLUCZ zapisuje klucz w przeglądarce).
+- AI: analiza umowy/specyfikacji/rysunków (Sonnet, PDF jako document) → szkic materiałów, pytania do podpisującego (mail), rzeczy do dosłania; wczytanie rozpiski (Corpus XLSX/CSV/PDF albo tekst) → lista materiałów. Pilne alerty tylko dla zleceń prowadzonych w nowym systemie.
+- Grafik Harmonogramu AI: widok tygodnia domyślnie „według zleceń” (grupuj=zlecenie).

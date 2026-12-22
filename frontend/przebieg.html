@@ -1,0 +1,199 @@
+<!doctype html><html lang="pl"><head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Przebieg zleceń – Smart Meble</title>
+<link rel="icon" href="assets/img/favicon.ico">
+<link rel="stylesheet" href="assets/css/theme_v17.css"/>
+<style>
+.pz-zakl{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
+.pz-zakl a{border:1px solid var(--border);padding:6px 13px;border-radius:9px;color:var(--text);text-decoration:none;font-size:14px}
+.pz-zakl a.on{background:var(--accent);color:var(--accent-contrast,#fff);border-color:var(--accent)}
+.pz-zakl a b{font-size:12px;background:#d6402b;color:#fff;border-radius:8px;padding:0 6px;margin-left:4px}
+table.pz{border-collapse:collapse;width:100%;font-size:13.5px}
+.pz th,.pz td{border-bottom:1px solid var(--border);padding:7px 8px;text-align:left;vertical-align:middle}
+.pz th{color:var(--muted);font-weight:600;font-size:12.5px;background:var(--card);position:sticky;top:0}
+.pz tr.kl{cursor:pointer}.pz tr.kl:hover td{background:rgba(127,127,127,.06)}
+.kropki{display:flex;gap:4px}
+.kr{width:14px;height:14px;border-radius:50%;background:#6b7280;flex:none}
+.kr.ok{background:#2f9e5b}.kr.w_toku{background:#3b82f6}.kr.due{background:#e0a21b}.kr.late{background:#d6402b}.kr.todo{background:transparent;border:2px solid #6b7280}.kr.nd{background:transparent;border:1px dashed #6b7280;opacity:.4}
+.tg{font-size:12px;font-weight:600;border-radius:8px;padding:2px 8px;white-space:nowrap;color:#fff}
+.tg.late{background:#d6402b}.tg.due{background:#e0a21b}.tg.w_toku{background:#3b82f6}.tg.ok,.tg.todo{background:#2f9e5b}
+.leg{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin:4px 0 10px}.leg span{display:flex;gap:5px;align-items:center}
+.m{color:var(--muted);font-size:12.5px}
+.fil{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
+.fil select,.fil input,.pz select,.pz input{font:inherit;font-size:13px;padding:4px 7px;border-radius:7px;border:1px solid var(--border);background:var(--field);color:var(--text)}
+.b2{font-size:13px;padding:5px 11px;border-radius:8px;cursor:pointer;border:1px solid var(--border);background:transparent;color:var(--text)}
+.b2.g{background:var(--accent);color:var(--accent-contrast,#fff);border-color:var(--accent)}
+.grp{margin:14px 0 4px;font-weight:700}
+.sc{overflow-x:auto}
+.ks{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
+.adres{font-family:monospace;font-size:12.5px;word-break:break-all;background:var(--field);padding:8px;border-radius:8px;margin:6px 0}
+.pyt{border-bottom:1px solid var(--border);padding:8px 0}
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="sidebar"><div class="brand"></div><nav></nav></aside>
+  <div class="content">
+    <div id="appTopbar" data-title="Przebieg zleceń" data-subtitle="Rozpiska → zamówienia → dostawy → CNC → oklejanie / lakiernia → skręcanie → montaż"></div>
+    <main class="main">
+      <div id="err" class="err" style="margin-bottom:10px"></div>
+      <nav class="pz-zakl" id="zakl"></nav>
+      <div class="card" id="widok"><div class="m">Ładowanie…</div></div>
+    </main>
+  </div>
+</div>
+<script src="config.js"></script>
+<script src="assets/js/menu.js"></script>
+<script src="assets/js/topbar.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const E = v => String(v==null?'':v).replace(/[&<>"']/g, s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[s]));
+const DNI = ['nd','pn','wt','śr','cz','pt','sb'];
+const kr = d => { if(!d) return ''; const x = new Date(String(d).slice(0,10)+'T12:00:00'); return DNI[x.getDay()]+' '+String(x.getDate()).padStart(2,'0')+'.'+String(x.getMonth()+1).padStart(2,'0'); };
+const godz = d => d ? String(d).slice(8,10)+'.'+String(d).slice(5,7)+' '+String(d).slice(11,16) : '';
+function blad(e){ let m=String(e&&e.message||e); try{ const j=JSON.parse(m); m=j.details||j.error||m; }catch(_){} return m; }
+const API = 'przebieg.php';
+const ZAKL = [['tablica','Tablica zleceń'],['zamowienia','Do zamówienia'],['oklejarka','Oklejarka'],['lakiernia','Lakiernia'],['cnc','CNC'],['pytania','Pytania z umów'],['ustawienia','Stanowiska i normy']];
+const OPIS = {ok:'na czas', w_toku:'w toku', due:'termin w ciągu 7 dni', late:'spóźnione', todo:'na czas'};
+let akt = 'tablica', T = null;
+
+function zakladki(licz){ $('zakl').innerHTML = ZAKL.map(([k,n])=>'<a href="#'+k+'" class="'+(k===akt?'on':'')+'">'+n+(licz&&licz[k]?'<b>'+licz[k]+'</b>':'')+'</a>').join(''); }
+async function pokaz(){
+  akt = (location.hash||'#tablica').slice(1); if(!ZAKL.some(z=>z[0]===akt)) akt='tablica';
+  zakladki(); $('err').textContent=''; $('widok').onclick=null;
+  try{ await ({tablica, zamowienia, oklejarka:()=>kolejka('oklejarka'), lakiernia:()=>kolejka('lakiernia'), cnc:()=>kolejka('cnc'), pytania, ustawienia})[akt](); }
+  catch(e){ const m=blad(e); $('widok').innerHTML='<div class="err">'+E(/forbidden|403/i.test(m)?'Ta strona jest dla biura, technologów i kierownictwa.':m)+'</div>'; }
+}
+addEventListener('hashchange', pokaz);
+async function rob(f){ $('err').textContent=''; try{ await f(); await pokaz(); }catch(e){ $('err').textContent = blad(e); } }
+
+// ── Tablica nadchodzących zleceń ──
+async function tablica(){
+  const dni = Number(localStorage.getItem('pz_dni')||42), fil = localStorage.getItem('pz_fil')||'';
+  T = await apiGet(API+'?akcja=tablica&dni='+dni);
+  const kroki = Object.entries(T.kroki);
+  let z = T.zlecenia; if(fil) z = z.filter(x=>x.stan===fil || (fil==='problem' && ['late','due'].includes(x.stan)));
+  const ile = s => T.zlecenia.filter(x=>x.stan===s).length;
+  let h = '<div class="fil"><b>'+T.zlecenia.length+' zleceń z montażem do '+dni+' dni</b>'
+    + '<span class="tg late">'+ile('late')+' spóźnionych</span><span class="tg due">'+ile('due')+' z terminem w 7 dni</span>'
+    + '<select id="fDni">'+[14,21,42,60,90].map(d=>'<option value="'+d+'"'+(d===dni?' selected':'')+'>montaż do '+d+' dni</option>').join('')+'</select>'
+    + '<select id="fStan"><option value="">wszystkie</option><option value="problem"'+(fil==='problem'?' selected':'')+'>tylko spóźnione i pilne</option><option value="late"'+(fil==='late'?' selected':'')+'>tylko spóźnione</option></select></div>';
+  h += '<div class="leg"><span><i class="kr ok"></i>zrobione</span><span><i class="kr w_toku"></i>w toku</span><span><i class="kr due"></i>termin w ciągu 7 dni</span><span><i class="kr late"></i>spóźnione</span><span><i class="kr todo"></i>jeszcze nie teraz</span>'
+    + '<span>Kroki: '+kroki.map(([k,[n]],i)=>(i+1)+' '+E(n)).join(' · ')+'</span></div>';
+  h += '<div class="sc"><table class="pz"><thead><tr><th>Montaż</th><th>Zlecenie</th><th>Kroki</th><th>Następny krok</th><th>Stan</th></tr></thead><tbody>';
+  for(const x of z){
+    h += '<tr class="kl" data-id="'+x.id+'"><td><b>'+kr(x.montaz)+'</b></td><td>'+E(x.klient)+(x.miasto?', '+E(x.miasto):'')+'<div class="m">'+E(x.przedmiot||'')+(x.status?' · '+E(x.status):'')+'</div></td>'
+      + '<td><div class="kropki">'+kroki.map(([k,[n]])=>{ const s=x.kroki[k]; return '<i class="kr '+s.stan+'" title="'+E(n)+': '+E(s.stan==='nd'?'nie dotyczy':(OPIS[s.stan]||s.stan))+(s.termin?' (termin '+kr(s.termin)+')':'')+'"></i>'; }).join('')+'</div></td>'
+      + '<td>'+E(x.nastepny)+'</td><td><span class="tg '+x.stan+'">'+E(OPIS[x.stan]||x.stan)+'</span></td></tr>';
+  }
+  if(!z.length) h += '<tr><td colspan="5" class="m">Brak zleceń.</td></tr>';
+  $('widok').innerHTML = h+'</tbody></table></div><div class="m" style="margin-top:8px">Terminy liczone wstecz od montażu: rozpiska M-'+T.normy.rozpiska+', materiał M-'+T.normy.dostawa+', cięcie M-'+T.normy.ciecie+', oklejanie i lakier M-'+T.normy.oklejanie+'. Kliknij wiersz – karta zamówienia, sekcja „Przebieg zlecenia”.</div>';
+  $('fDni').onchange = e=>{ localStorage.setItem('pz_dni', e.target.value); pokaz(); };
+  $('fStan').onchange = e=>{ localStorage.setItem('pz_fil', e.target.value); pokaz(); };
+}
+$('widok').addEventListener('click', e=>{ const tr = e.target.closest('tr.kl'); if(tr && !e.target.closest('button,select,input')) location.href = 'order_details.html?id='+tr.dataset.id+'#przebieg'; });
+
+// ── Do zamówienia (Dominika) ──
+async function zamowienia(){
+  const r = await apiGet(API+'?akcja=do_zamowienia');
+  const grp = {}; for(const p of r.pozycje) (grp[p.dostawca||'— bez dostawcy —'] ||= []).push(p);
+  const t0 = new Date(), dzis = t0.getFullYear()+'-'+String(t0.getMonth()+1).padStart(2,'0')+'-'+String(t0.getDate()).padStart(2,'0');
+  let h = '<div class="m" style="margin-bottom:8px">Pozycje z list materiałów (po „Rozpiska gotowa”), których jeszcze nie ma na miejscu, pogrupowane wg dostawcy. Zaznacz i kliknij „Zamówione” – albo wyślij zamówienie z zamowienia@, a AI samo oznaczy pozycje po mailu.</div>';
+  if(!r.pozycje.length) h += '<div class="m">Nic do zamówienia. 🎉</div>';
+  for(const [d, l] of Object.entries(grp)){
+    h += '<div class="grp">'+E(d)+' <span class="m">'+l.length+' poz.</span> <button class="b2" data-zam="'+E(d)+'">Zaznaczone → zamówione</button></div><div class="sc"><table class="pz"><thead><tr><th></th><th>Pozycja</th><th>Ilość</th><th>Zlecenie</th><th>Zamówić do</th><th>Stan</th><th>Termin dostawy</th></tr></thead><tbody>';
+    for(const p of l){
+      const pilne = p.stan==='do_zamowienia' && p.zamowic_do && p.zamowic_do <= dzis;
+      h += '<tr><td><input type="checkbox" class="zz" data-d="'+E(d)+'" value="'+p.id+'"'+(p.stan==='do_zamowienia'?' checked':'')+'></td><td><b>'+E(p.nazwa)+'</b> <span class="m">'+E(r.rodzaje[p.rodzaj]||'')+'</span></td><td>'+E(p.ilosc||'')+'</td>'
+        + '<td><a href="order_details.html?id='+p.order_id+'#przebieg">'+E(p.klient)+'</a><div class="m">montaż '+kr(p.montaz)+'</div></td>'
+        + '<td'+(pilne?' style="color:#d6402b;font-weight:600"':'')+'>'+kr(p.zamowic_do)+'</td>'
+        + '<td><select data-m="'+p.id+'" data-p="stan">'+Object.entries(r.stany).map(([k,v])=>'<option value="'+k+'"'+(k===p.stan?' selected':'')+'>'+E(v)+'</option>').join('')+'</select>'+(p.dostawa_status?' <span class="m">✉ '+E(p.dostawa_status)+'</span>':'')+'</td>'
+        + '<td><input type="date" data-m="'+p.id+'" data-p="termin" value="'+E(p.termin||p.dostawa_termin||'')+'">'+(p.dostawa_do?'<div class="m">potrzebne do '+kr(p.dostawa_do)+'</div>':'')+'</td></tr>';
+    }
+    h += '</tbody></table></div>';
+  }
+  $('widok').innerHTML = h;
+}
+$('widok').addEventListener('click', e=>{
+  const b = e.target.closest('[data-zam]'); if(!b) return;
+  const ids = [...document.querySelectorAll('.zz:checked')].filter(x=>x.dataset.d===b.dataset.zam).map(x=>Number(x.value));
+  if(!ids.length) return; rob(()=>apiPost(API,{akcja:'materialy_stan', ids, stan:'zamowione'}));
+});
+$('widok').addEventListener('change', e=>{
+  const t = e.target;
+  if(t.dataset.m) rob(()=>apiPost(API,{akcja:'material_zapisz', id:Number(t.dataset.m), [t.dataset.p]:t.value}));
+  if(t.dataset.kg) rob(()=>apiPost(API,{akcja:'kolejka_ustaw', id:Number(t.dataset.kg), godz_szac:t.value}));
+});
+
+// ── Kolejki stanowisk (Daniel układa kolejność) ──
+async function kolejka(s){
+  const r = await apiGet(API+'?akcja=kolejka&stanowisko='+s);
+  const K = r.kolejka;
+  const nazwa = {oklejarka:'Oklejarka', lakiernia:'Lakiernia', cnc:'CNC'}[s];
+  let h = '<div class="fil"><b>'+nazwa+': '+K.length+' w kolejce</b><button class="b2" id="uzup" title="Dodaje zlecenia z montażem w 6 tygodni, którym brakuje tego kroku">Uzupełnij kolejkę</button>'
+    + '<span class="m">Kolejność: strzałki ▲▼. Pracownicy widzą ją na ekranie przy maszynie.</span></div>';
+  h += '<div class="sc"><table class="pz"><thead><tr><th>#</th><th>Zlecenie</th><th>Termin (M-7)</th><th>Stan</th><th>Szac. h</th><th></th></tr></thead><tbody>';
+  K.forEach((k,i)=>{
+    h += '<tr><td>'+(i+1)+'</td><td><a href="order_details.html?id='+k.order_id+'#przebieg"><b>'+E(k.klient)+'</b></a>'+(k.miasto?', '+E(k.miasto):'')+'<div class="m">'+E(k.przedmiot||'')+(k.opis?' · '+E(k.opis):'')+(s!=='cnc'?(k.pociete?' · ✔ pocięte':' · jeszcze nie pocięte'):'')+(Number(k.polysk)?' · połysk':'')+'</div></td>'
+      + '<td'+(k.spozniony?' style="color:#d6402b;font-weight:600"':'')+'>'+kr(k.termin)+'<div class="m">montaż '+kr(k.montaz)+'</div></td>'
+      + '<td>'+({czeka:'czeka', w_toku:'w toku od '+godz(k.start_at), problem:'⚠ '+E(k.problem||'problem')}[k.stan]||E(k.stan))+(k.etap_nazwa?'<div class="m">etap: '+E(k.etap_nazwa)+(k.schnie?' · schnie do '+godz(k.schnie_do):'')+'</div>':'')+(k.osoby?'<div class="m">'+E(k.osoby)+'</div>':'')+'</td>'
+      + '<td><input type="text" data-kg="'+k.id+'" value="'+E(k.godz_szac||'')+'" style="width:52px"></td>'
+      + '<td style="white-space:nowrap"><button class="b2" data-up="'+i+'">▲</button><button class="b2" data-dn="'+i+'">▼</button>'
+      + (k.stan==='problem'?'<button class="b2" data-ka="cofnij" data-id="'+k.id+'">Rozwiązane</button>':'')
+      + '<button class="b2" data-ka="'+(s==='lakiernia'?'etap_dalej':'skonczone')+'" data-id="'+k.id+'" title="Zaznacz z panelu">'+(s==='lakiernia'?'Następny etap':'Skończone')+'</button><button class="b2" data-ku="'+k.id+'" title="Usuń z kolejki">✕</button></td></tr>';
+  });
+  if(!K.length) h += '<tr><td colspan="6" class="m">Kolejka pusta. „Uzupełnij kolejkę” doda zlecenia z montażem w najbliższych 6 tygodniach.</td></tr>';
+  h += '</tbody></table></div>';
+  if(r.zrobione.length) h += '<div class="grp">Skończone w ostatnich 3 dniach</div>'+r.zrobione.map(k=>'<div class="m">'+godz(k.koniec_at)+' – '+E(k.klient)+(k.start_at?' ('+Math.round((new Date(k.koniec_at.replace(' ','T'))-new Date(k.start_at.replace(' ','T')))/36e5*10)/10+' h)':'')+(k.osoby?' · '+E(k.osoby):'')+'</div>').join('');
+  $('widok').innerHTML = h;
+  $('uzup').onclick = ()=>rob(()=>apiPost(API,{akcja:'kolejka_uzupelnij'}));
+  $('widok').onclick = e=>{
+    const b = e.target.closest('button'); if(!b) return;
+    if(b.dataset.up!==undefined || b.dataset.dn!==undefined){
+      const i = Number(b.dataset.up ?? b.dataset.dn), j = b.dataset.up!==undefined ? i-1 : i+1; if(j<0||j>=K.length) return;
+      const ids = K.map(k=>k.id); [ids[i],ids[j]] = [ids[j],ids[i]]; rob(()=>apiPost(API,{akcja:'kolejka_przesun', stanowisko:s, ids}));
+    }
+    if(b.dataset.ka) rob(()=>apiPost(API,{akcja:'kolejka_akcja', id:Number(b.dataset.id), co:b.dataset.ka}));
+    if(b.dataset.ku && confirm('Usunąć z kolejki?')) rob(()=>apiPost(API,{akcja:'kolejka_usun', id:Number(b.dataset.ku)}));
+  };
+}
+
+// ── Pytania z umów ──
+async function pytania(){
+  const r = await apiGet(API+'?akcja=pytania');
+  const otw = r.pytania.filter(p=>p.stan==='otwarte');
+  let h = '<div class="m" style="margin-bottom:8px">Pytania AI po przeczytaniu umów, specyfikacji i rysunków – do osoby, która podpisała umowę. Odpowiedź trafia do Ustaleń zlecenia.</div>';
+  h += otw.length ? otw.map(p=>'<div class="pyt"><a href="order_details.html?id='+p.order_id+'#przebieg"><b>'+E(p.klient)+'</b></a> <span class="m">'+(p.do_kogo?'do: '+E(p.do_kogo):'')+' · '+E(String(p.utworzono).slice(0,10))+'</span><div>'+(p.rodzaj==='klient'?'<b>Klient ma dosłać:</b> ':'')+E(p.tresc)+'</div>'
+    + '<div style="display:flex;gap:6px;margin-top:5px;flex-wrap:wrap"><input type="text" id="odp'+p.id+'" style="flex:1;min-width:200px" placeholder="Odpowiedź"><button class="b2 g" data-odp="'+p.id+'">Zapisz</button><button class="b2" data-zb="'+p.id+'">Zbędne</button></div></div>').join('')
+    : '<div class="m">Brak otwartych pytań.</div>';
+  const zam = r.pytania.filter(p=>p.stan!=='otwarte').slice(0,30);
+  if(zam.length) h += '<div class="grp">Ostatnio odpowiedziane</div>'+zam.map(p=>'<div class="m">'+E(p.klient)+': '+E(p.tresc)+' → <b>'+E(p.odpowiedz||'zbędne')+'</b> ('+E(p.odp_kto||'')+')</div>').join('');
+  $('widok').innerHTML = h;
+  $('widok').onclick = e=>{ const b=e.target.closest('button'); if(!b) return;
+    if(b.dataset.odp) rob(()=>apiPost(API,{akcja:'pytanie_odpowiedz', id:Number(b.dataset.odp), odpowiedz:$('odp'+b.dataset.odp).value}));
+    if(b.dataset.zb) rob(()=>apiPost(API,{akcja:'pytanie_odpowiedz', id:Number(b.dataset.zb), zbedne:1})); };
+}
+
+// ── Stanowiska (ekrany przy maszynach) i normy ──
+async function ustawienia(){
+  const r = await apiGet(API+'?akcja=stanowiska');
+  const N = r.normy;
+  const NOR = [['pomiar','Pomiar (dni przed montażem)'],['rozpiska','Rozpiska gotowa'],['zamowienie','Wszystko zamówione'],['dostawa','Materiał na miejscu'],['ciecie','Pocięte'],['oklejanie','Oklejone'],['lakiernia','Fronty polakierowane'],['skrecanie','Skręcone'],['schniecie_podkladu_h','Schnięcie podkładu (godziny)'],['schniecie_lakieru_h','Schnięcie lakieru (godziny)']];
+  let h = '<div class="ks"><div><h3>Ekrany przy maszynach</h3><div class="m">Ekran jest przypisany do maszyny, nie do osoby. Na komputerze przy maszynie otwórz adres stanowiska w przeglądarce (najlepiej w trybie pełnoekranowym / kiosku) – zapamięta się na stałe.</div>';
+  h += r.stanowiska.map(s=>'<div class="pyt"><b>'+E(s.nazwa)+'</b> <span class="m">('+E(r.rodzaje[s.rodzaj]||s.rodzaj)+') · '+(Number(s.aktywny)?'aktywny':'wyłączony')+(s.ostatnio?' · ostatnio '+godz(s.ostatnio):' · jeszcze nie używany')+(s.osoby?' · '+E(s.osoby):'')+'</span> <button class="b2" data-wl="'+s.id+'" data-on="'+(Number(s.aktywny)?0:1)+'">'+(Number(s.aktywny)?'Wyłącz':'Włącz')+'</button></div>').join('');
+  h += '<div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap"><select id="nsR">'+Object.entries(r.rodzaje).map(([k,v])=>'<option value="'+k+'">'+E(v)+'</option>').join('')+'</select><input type="text" id="nsN" placeholder="Nazwa, np. Oklejarka"><button class="b2 g" id="nsB">Utwórz ekran</button></div><div id="nsAdr"></div></div>';
+  h += '<div><h3>Normy (cele)</h3><div class="m">Ile dni przed montażem krok powinien być zrobiony. Na tej podstawie panel liczy kolory i alerty.</div><table class="pz">'
+    + NOR.map(([k,n])=>'<tr><td>'+n+'</td><td><input type="number" min="0" max="120" id="nn_'+k+'" value="'+E(N[k])+'" style="width:70px"></td></tr>').join('')+'</table><button class="b2 g" id="nnB" style="margin-top:8px">Zapisz normy</button></div></div>';
+  $('widok').innerHTML = h;
+  $('nsB').onclick = async ()=>{ try{ const x = await apiPost(API,{akcja:'stanowisko_nowe', rodzaj:$('nsR').value, nazwa:$('nsN').value});
+    await ustawienia(); $('nsAdr').innerHTML = '<p><b>Adres ekranu (pokazuje się tylko teraz – skopiuj go):</b></p><div class="adres">'+E(x.adres)+'</div><button class="b2" id="kop">Kopiuj</button>';
+    $('kop').onclick = ()=>navigator.clipboard.writeText(x.adres).then(()=>$('kop').textContent='Skopiowano ✔'); }catch(e){ $('err').textContent=blad(e); } };
+  $('nnB').onclick = ()=>rob(()=>apiPost(API,{akcja:'normy_zapisz', normy:Object.fromEntries(NOR.map(([k])=>[k, Number($('nn_'+k).value)]))}));
+  $('widok').onclick = e=>{ const b=e.target.closest('[data-wl]'); if(b) rob(()=>apiPost(API,{akcja:'stanowisko_wylacz', id:Number(b.dataset.wl), wlacz:Number(b.dataset.on)})); };
+}
+
+document.addEventListener('DOMContentLoaded', pokaz);
+}
+</script>
+</body></html>

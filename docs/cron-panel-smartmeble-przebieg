@@ -1,0 +1,4 @@
+# Panel Smartmeble – Przebieg zleceń (etap C, zgoda Kamila 22.12.2026): co 10 min analiza nowych umów (AI), łączenie maili-dostaw z materiałami,
+# kolejki stanowisk, pilne alerty; 7:05 pn–sb poranne listy „Na dziś” (w piątek + podsumowanie tygodnia). Skrypt: backend/cli/przebieg.php
+*/10 * * * * panel php /var/www/panel.smartmeble.pl/public_html/backend/cli/przebieg.php biezace >> /var/log/panel-smartmeble-przebieg.log 2>&1
+5 7 * * 1-6 panel php /var/www/panel.smartmeble.pl/public_html/backend/cli/przebieg.php poranek >> /var/log/panel-smartmeble-przebieg.log 2>&1

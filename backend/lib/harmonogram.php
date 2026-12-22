@@ -182,7 +182,7 @@ function harm_tekst(array $r): string {
 // ───────────────────────── widoki (konfiguracja) ─────────────────────────
 const HARM_WIDOK_DOMYSLNY = [
   'widoki' => [
-    ['id' => 'tydzien', 'typ' => 'tydzien', 'tytul' => 'Tydzień', 'grupuj' => 'osoba', 'pokaz_etapy' => true, 'pokaz_dostawy' => true, 'pokaz_weekend' => false],
+    ['id' => 'tydzien', 'typ' => 'tydzien', 'tytul' => 'Tydzień', 'grupuj' => 'zlecenie', 'pokaz_etapy' => true, 'pokaz_dostawy' => true, 'pokaz_weekend' => false],
     ['id' => 'os', 'typ' => 'os', 'tytul' => 'Oś czasu zleceń', 'tygodni' => 8, 'tylko_z_etapami' => false, 'sortuj' => 'montaz', 'ukryj_statusy' => []],
     ['id' => 'obciazenie', 'typ' => 'obciazenie', 'tytul' => 'Obciążenie', 'tygodni' => 4, 'godzin_dzien' => 8],
   ],
@@ -191,7 +191,7 @@ const HARM_WIDOK_DOMYSLNY = [
   'liczniki' => ['pytania', 'do_przypisania', 'dostawy_7dni', 'koszt_api'],
 ];
 const HARM_WIDOK_OPCJE = [   // dozwolone opcje każdego typu widoku: [typ, dopuszczalne wartości|null]
-  'tydzien' => ['grupuj' => ['osoba', 'ekipa', 'tryb'], 'pokaz_etapy' => 'bool', 'pokaz_dostawy' => 'bool', 'pokaz_weekend' => 'bool', 'tylko_tryby' => 'lista'],
+  'tydzien' => ['grupuj' => ['zlecenie', 'osoba', 'ekipa', 'tryb'], 'pokaz_etapy' => 'bool', 'pokaz_dostawy' => 'bool', 'pokaz_weekend' => 'bool', 'tylko_tryby' => 'lista'],
   'os' => ['tygodni' => 'int:2:26', 'tylko_z_etapami' => 'bool', 'sortuj' => ['montaz', 'klient', 'numer', 'start'], 'ukryj_statusy' => 'lista', 'grupuj' => ['brak', 'status', 'osoba_rozpisujaca']],
   'obciazenie' => ['tygodni' => 'int:1:12', 'godzin_dzien' => 'int:4:16'],
 ];

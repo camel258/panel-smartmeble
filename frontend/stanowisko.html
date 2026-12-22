@@ -1,0 +1,142 @@
+<!doctype html><html lang="pl"><head>
+<meta charset="utf-8"/><meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no"/>
+<title>Stanowisko – Smart Meble</title>
+<link rel="icon" href="assets/img/favicon.ico">
+<style>
+:root{--bg:#10141a;--card:#1b222c;--ink:#f1f4f8;--mute:#9aa6b4;--line:#2c3644;--ok:#2f9e5b;--run:#3b82f6;--late:#e5484d;--due:#e0a21b}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:18px/1.4 system-ui,Segoe UI,Arial,sans-serif;-webkit-user-select:none;user-select:none}
+header{display:flex;align-items:center;gap:14px;padding:12px 18px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+header h1{margin:0;font-size:26px}
+header .zeg{margin-left:auto;font-size:22px;color:var(--mute)}
+.osoby{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button{font:inherit;color:inherit;border:0;border-radius:12px;cursor:pointer;min-height:56px;padding:10px 20px}
+.bo{background:var(--card);border:2px solid var(--line)}
+main{padding:14px 18px;display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,520px),1fr))}
+.poz{background:var(--card);border:2px solid var(--line);border-radius:16px;padding:14px 16px;display:flex;flex-direction:column;gap:10px}
+.poz.w_toku{border-color:var(--run);box-shadow:0 0 0 2px var(--run) inset}
+.poz.problem{border-color:var(--late)}
+.poz .k{font-size:24px;font-weight:700}
+.poz .o{color:var(--mute);font-size:16px}
+.poz .st{font-size:17px;font-weight:600}
+.poz .przyc{display:flex;gap:10px;flex-wrap:wrap}
+.poz .przyc button{flex:1;min-width:150px;font-size:21px;font-weight:700;min-height:72px}
+.zacz{background:var(--run);color:#fff}.konc{background:var(--ok);color:#fff}.prob{background:transparent;border:3px solid var(--late)!important;color:#ffb4b6}
+.tag{display:inline-block;font-size:15px;font-weight:700;padding:2px 10px;border-radius:9px;margin-right:6px}
+.tag.late{background:var(--late)}.tag.due{background:var(--due);color:#1a1200}.tag.ok{background:var(--ok)}
+.nr{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--line);font-weight:700;margin-right:8px;font-size:17px}
+.pusto{padding:40px;text-align:center;color:var(--mute);font-size:22px}
+.zrob{padding:0 18px 20px;color:var(--mute);font-size:16px}
+dialog{background:var(--card);color:var(--ink);border:2px solid var(--line);border-radius:18px;padding:20px;width:min(94vw,720px)}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+dialog h2{margin:0 0 12px}
+dialog .sz{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0}
+dialog .sz button{flex:1;min-width:180px}
+dialog textarea{width:100%;font:inherit;font-size:20px;min-height:90px;border-radius:10px;padding:10px;background:var(--bg);color:var(--ink);border:2px solid var(--line)}
+.on{background:var(--run)!important;color:#fff;border-color:var(--run)!important}
+#blad{color:#ffb4b6;padding:0 18px}
+</style>
+</head>
+<body>
+<header><h1 id="nazwa">Stanowisko</h1><div class="osoby"><span id="osoby" style="color:var(--mute)"></span><button class="bo" id="kto">Kto dziś pracuje?</button></div><div class="zeg" id="zeg"></div></header>
+<div id="blad"></div>
+<main id="lista"><div class="pusto">Ładowanie…</div></main>
+<div class="zrob" id="zrob"></div>
+<dialog id="dlg"></dialog>
+<script>
+{
+const API = location.origin + '/backend/api/stanowisko.php';
+const E = v => String(v==null?'':v).replace(/[&<>"']/g, s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[s]));
+const $ = id => document.getElementById(id);
+const DNI = ['nd','pn','wt','śr','cz','pt','sb'];
+const kr = d => { if(!d) return ''; const x = new Date(String(d).slice(0,10)+'T12:00:00'); return DNI[x.getDay()]+' '+String(x.getDate()).padStart(2,'0')+'.'+String(x.getMonth()+1).padStart(2,'0'); };
+const godz = d => d ? String(d).slice(11,16) : '';
+// klucz stanowiska: z adresu (#t=…) zapisany na stałe w przeglądarce tej maszyny
+let token = '';
+try{ const m = location.hash.match(/t=([a-f0-9]{48})/); if(m){ localStorage.setItem('stanowisko_token', m[1]); history.replaceState(null,'',location.pathname); } token = localStorage.getItem('stanowisko_token')||''; }catch(e){}
+let D = null, timer = null;
+async function api(body){
+  const r = await fetch(API, body ? {method:'POST', headers:{'Content-Type':'application/json','X-Stanowisko':token}, body:JSON.stringify(body)} : {headers:{'X-Stanowisko':token}, cache:'no-store'});
+  const t = await r.text(); let j = {}; try{ j = JSON.parse(t); }catch(e){}
+  if(!r.ok) throw new Error(j.details || j.error || ('Błąd '+r.status));
+  return j;
+}
+function zegar(){ const d = new Date(); $('zeg').textContent = DNI[d.getDay()]+' '+d.toLocaleDateString('pl-PL')+' '+d.toLocaleTimeString('pl-PL',{hour:'2-digit',minute:'2-digit'}); }
+setInterval(zegar, 10000); zegar();
+
+function rysuj(){
+  const s = D.stanowisko, lak = s.rodzaj==='lakiernia', cnc = s.rodzaj==='cnc';
+  $('nazwa').textContent = s.nazwa; document.title = s.nazwa + ' – Smart Meble';
+  $('osoby').textContent = D.osoby ? 'Dziś: '+D.osoby : 'Nie wybrano osób';
+  if(!D.kolejka.length){ $('lista').innerHTML = '<div class="pusto">Kolejka pusta – nic nie czeka. Kolejność ustala Daniel.</div>'; }
+  else $('lista').innerHTML = D.kolejka.map((k,i)=>{
+    const schnie = k.schnie && k.schnie_do;
+    let stan = k.stan==='w_toku' ? (lak ? 'Etap: '+E(k.etap_nazwa||'')+(schnie?' – schnie do '+E(String(k.schnie_do).slice(8,10)+'.'+String(k.schnie_do).slice(5,7)+' '+godz(k.schnie_do)):'') : 'W toku od '+godz(k.start_at))
+      : k.stan==='problem' ? '⚠ Problem: '+E(k.problem||'') : (lak && k.etap ? 'Czeka – etap: '+E(k.etap_nazwa||'') : 'Czeka');
+    const term = k.termin ? '<span class="tag '+(k.spozniony?'late':'due')+'">'+(k.spozniony?'spóźnione – było do ':'do ')+kr(k.termin)+'</span>' : '';
+    let przyc = '';
+    if(lak){
+      const nast = !k.start_at ? 'ZACZYNAM' : (schnie ? 'Schnie…' : 'ETAP GOTOWY ›');
+      przyc = '<button class="'+(k.start_at?'konc':'zacz')+'" data-a="etap_dalej" data-id="'+k.id+'"'+(schnie?' disabled style="opacity:.45"':'')+'>'+nast+'</button>';
+    } else if(k.stan==='w_toku') przyc = '<button class="konc" data-a="skonczone" data-id="'+k.id+'">SKOŃCZONE</button>';
+    else przyc = '<button class="zacz" data-a="zaczynam" data-id="'+k.id+'">ZACZYNAM</button>';
+    przyc += '<button class="prob" data-a="problem" data-id="'+k.id+'">PROBLEM</button>';
+    return '<div class="poz '+k.stan+'"><div class="k"><span class="nr">'+(i+1)+'</span>'+E(k.klient)+(k.miasto?' <span class="o">'+E(k.miasto)+'</span>':'')+'</div>'
+      + '<div>'+term+(!cnc?(k.pociete?'<span class="tag ok">pocięte</span>':'<span class="o">jeszcze nie pocięte</span>'):'')+(k.polysk?' <span class="tag due">połysk</span>':'')+'</div>'
+      + (k.przedmiot||k.opis ? '<div class="o">'+E(k.przedmiot||'')+(k.opis?' · <b style="color:var(--ink)">'+E(k.opis)+'</b>':'')+'</div>' : '')
+      + '<div class="st">'+stan+'</div><div class="przyc">'+przyc+'</div></div>';
+  }).join('');
+  $('zrob').innerHTML = D.zrobione.length ? 'Ostatnio skończone: '+D.zrobione.map(k=>E(k.klient)+' ('+kr(k.koniec_at)+' '+godz(k.koniec_at)+')').join(' · ') : '';
+}
+async function laduj(){
+  clearTimeout(timer);
+  if(!token){ $('lista').innerHTML = '<div class="pusto">Ten ekran nie jest jeszcze przypisany do maszyny.<br>Otwórz adres stanowiska z panelu (Przebieg zleceń → Stanowiska i normy).</div>'; return; }
+  try{ D = await api(); $('blad').textContent=''; rysuj(); }
+  catch(e){ $('blad').textContent = e.message; }
+  timer = setTimeout(laduj, 30000);
+}
+const dlg = $('dlg');
+function okno(html){ dlg.innerHTML = html; dlg.showModal(); }
+dlg.addEventListener('click', e=>{ if(e.target===dlg) dlg.close(); });
+async function akcja(body, btn){
+  if(btn){ btn.disabled = true; btn.style.opacity = .5; }
+  try{ await api(body); dlg.open && dlg.close(); await laduj(); }
+  catch(e){ $('blad').textContent = e.message; if(btn){ btn.disabled=false; btn.style.opacity=1; } }
+}
+$('lista').addEventListener('click', e=>{
+  const b = e.target.closest('button[data-a]'); if(!b || b.disabled) return;
+  const id = Number(b.dataset.id), a = b.dataset.a, k = D.kolejka.find(x=>x.id===id);
+  if(a==='problem'){
+    const SZ = ['Brak obrzeża','Uszkodzona formatka','Zła / brak płyty','Brak rozpiski / etykiet','Maszyna – awaria'];
+    okno('<h2>Problem – '+E(k.klient)+'</h2><div class="sz">'+SZ.map(t=>'<button class="bo" data-t="'+E(t)+'">'+E(t)+'</button>').join('')+'</div><textarea id="pt" placeholder="Opisz krótko (można wybrać przycisk wyżej)"></textarea>'
+      + '<div class="sz"><button class="bo" data-z="1">Anuluj</button><button class="prob" data-w="1">WYŚLIJ DO DANIELA</button></div>');
+    dlg.onclick = ev=>{ const x = ev.target.closest('button'); if(ev.target===dlg){ dlg.close(); return; } if(!x) return;
+      if(x.dataset.t){ $('pt').value = ($('pt').value ? $('pt').value+', ' : '') + x.dataset.t; }
+      if(x.dataset.z) dlg.close();
+      if(x.dataset.w) akcja({akcja:'problem', id, tekst:$('pt').value}, x); };
+    return;
+  }
+  if(a==='skonczone'){
+    okno('<h2>Skończone – '+E(k.klient)+'?</h2><div class="sz"><button class="konc" data-c="">TAK, WSZYSTKO</button><button class="bo" data-c="część">Tylko część…</button><button class="bo" data-z="1">Anuluj</button></div><textarea id="pt" style="display:none" placeholder="Czego brakuje? (np. bez cokołów)"></textarea><div class="sz" id="czb" style="display:none"><button class="konc" data-cz="1">ZAPISZ</button></div>');
+    dlg.onclick = ev=>{ const x = ev.target.closest('button'); if(ev.target===dlg){ dlg.close(); return; } if(!x) return;
+      if(x.dataset.z) dlg.close();
+      if(x.dataset.c==='') akcja({akcja:'skonczone', id}, x);
+      if(x.dataset.c==='część'){ $('pt').style.display='block'; $('czb').style.display='flex'; $('pt').focus(); }
+      if(x.dataset.cz) akcja({akcja:'skonczone', id, tekst:'część: '+$('pt').value}, x); };
+    return;
+  }
+  akcja({akcja:a, id}, b);
+});
+$('kto').onclick = ()=>{
+  const wyb = new Set((D?.osoby||'').split(',').map(x=>x.trim()).filter(Boolean));
+  okno('<h2>Kto dziś pracuje na tym stanowisku?</h2><div class="sz" id="lp">'+(D?.pracownicy||[]).map(n=>'<button class="bo'+(wyb.has(n)?' on':'')+'" data-n="'+E(n)+'">'+E(n)+'</button>').join('')+'</div><div class="sz"><button class="bo" data-z="1">Anuluj</button><button class="konc" data-w="1">ZAPISZ</button></div>');
+  dlg.onclick = ev=>{ const x = ev.target.closest('button'); if(ev.target===dlg){ dlg.close(); return; } if(!x) return;
+    if(x.dataset.n){ x.classList.toggle('on'); }
+    if(x.dataset.z) dlg.close();
+    if(x.dataset.w) akcja({akcja:'osoby', osoby:[...dlg.querySelectorAll('[data-n].on')].map(y=>y.dataset.n)}, x); };
+};
+laduj();
+}
+</script>
+</body></html>

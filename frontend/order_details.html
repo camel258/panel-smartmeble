@@ -579,6 +579,8 @@
           </div>
         </div>
 
+        <div class="card" id="przebiegCard" style="grid-column:1/-1;display:none"></div>
+
         <div class="card audit-card" id="auditCard">
           <h3>Historia zmian zamówienia</h3>
           <div id="auditList" class="audit-list"><div class="audit-empty">Ładowanie historii...</div></div>
@@ -594,6 +596,7 @@
 <script src="assets/js/helpers_ext.js"></script>
 <script src="assets/js/menu.js"></script>
 <script src="assets/js/topbar.js"></script>
+<script src="assets/js/przebieg_karta.js" defer></script>
 <script>
 const id = new URLSearchParams(location.search).get('id');
 const $ = (x)=>document.getElementById(x);

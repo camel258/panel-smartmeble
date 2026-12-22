@@ -66,6 +66,16 @@ table.ha-t{border-collapse:collapse;width:100%;font-size:12.5px}
 .ha-muted{color:var(--muted);font-size:12.5px}
 .ha-leg{display:flex;gap:10px;flex-wrap:wrap;font-size:11.5px;color:var(--muted);margin:6px 0}
 .ha-leg span::before{content:"";display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;background:var(--k);vertical-align:-1px}
+.ha-tz{table-layout:fixed}
+.ha-tz th:first-child{width:92px}
+.ha-tz td{padding:3px}
+.ha-zl{display:block;border-radius:7px;padding:4px 6px;margin:0 0 4px;font-size:12px;line-height:1.3;background:var(--field);border-left:5px solid var(--kz,#9ca3af);overflow:hidden}
+.ha-zl b{display:block;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ha-zl .os{color:var(--muted);font-size:11.5px}
+.ha-zl.brak{border-left-color:#f87171;background:rgba(248,113,113,.10)}
+.ha-zl a{color:inherit;text-decoration:none}
+.ha-nieob{font-size:11.5px;color:var(--muted);line-height:1.35}
+.ha-tz details summary{cursor:pointer;font-size:12px;color:var(--muted)}
 .bt2{background:transparent;color:var(--text);border:1px solid var(--border)}
 </style>
 </head>
@@ -252,6 +262,7 @@ function etapNaDzien(e, d){ const od=e.plan_od||e.plan_do, doo=e.plan_do||e.plan
 
 function rysujTydzien(w, D){
   const dni = []; for(let i=0;i<7;i++){ const d=ymd(plus(new Date(D.od+'T12:00:00'),i)); const dw=new Date(d+'T12:00:00').getDay(); if(w.pokaz_weekend || (dw!==0&&dw!==6)) dni.push(d); }
+  if(w.grupuj==='zlecenie' || !w.grupuj) return rysujTydzienZlecenia(w, D, dni);
   const osoby = Object.fromEntries(D.osoby.map(o=>[Number(o.id), o]));
   let graf = D.grafik; if((w.tylko_tryby||[]).length) graf = graf.filter(g=>w.tylko_tryby.includes(g.tryb) || w.tylko_tryby.includes(TRYBY[g.tryb]));
   let wiersze = [];
@@ -275,6 +286,42 @@ function rysujTydzien(w, D){
   h += '<tr><th>Montaż (termin w zam.)</th>'+dni.map(d=>'<td class="'+(d===DZIS?'dzis':'')+'">'+D.zamowienia.filter(z=>z.montaz===d).map(z=>'<span class="ha-chip install">#'+z.id+' '+esc(z.klient)+(z.miasto?', '+esc(z.miasto):'')+'</span>').join('')+'</td>').join('')+'</tr>';
   if(w.pokaz_dostawy!==false) h += '<tr><th>Dostawy</th>'+dni.map(d=>'<td class="'+(d===DZIS?'dzis':'')+'">'+D.dostawy.filter(x=>x.termin_dostawy===d).map(x=>'<span class="ha-chip" style="border-left-color:'+kolor('dostawa')+'">🚚 '+esc(x.dostawca||'?')+(x.zamowienie_id?' → #'+x.zamowienie_id:' (nieprzypisana)')+'</span>').join('')+'</td>').join('')+'</tr>';
   $h('haWidok').innerHTML = h+'</tbody></table>'+legenda();
+}
+
+// Grafik „według zleceń” (22.12, prośba Kamila: czytelniej): w dniu jedno pole na zlecenie z imionami ekipy, zamiast wiersza na każdą osobę.
+function kolorZlecenia(id){ return 'hsl('+((Number(id)*137)%360)+' 62% 52%)'; }
+function rysujTydzienZlecenia(w, D, dni){
+  const osoby = Object.fromEntries(D.osoby.map(o=>[Number(o.id), o]));
+  const imie = id => { const n = String(osoby[Number(id)]?.full_name||'#'+id).trim().split(/\s+/); return n[0] + (n[1] ? ' '+n[1][0]+'.' : ''); };
+  const zam = Object.fromEntries(D.zamowienia.map(z=>[Number(z.id), z]));
+  const td = (d, html) => '<td class="'+(d===DZIS?'dzis':'')+'">'+html+'</td>';
+  const pola = (d, tryb) => {
+    const g = D.grafik.filter(x=>x.data===d && x.tryb===tryb);
+    const grupy = new Map();
+    for(const x of g){ const k = x.order_id ? 'z'+x.order_id : 'n'+(x.note||'bez opisu'); if(!grupy.has(k)) grupy.set(k, {x, osoby:[]}); grupy.get(k).osoby.push(x); }
+    return [...grupy.values()].sort((a,b)=>b.osoby.length-a.osoby.length).map(({x, osoby:o})=>{
+      const z = x.order_id ? zam[Number(x.order_id)] : null;
+      const tyt = x.order_id ? (x.klient || z?.klient || '#'+x.order_id) : (x.note || 'bez zlecenia');
+      const czesc = o.filter(y=>Number(y.procent)!==100).length ? ' · część dnia' : '';
+      const ludzie = o.map(y=>imie(y.user_id)).join(', ');
+      const link = x.order_id ? '<a href="order_details.html?id='+x.order_id+'#przebieg" title="Otwórz kartę zamówienia">' : '<span>';
+      return '<div class="ha-zl" style="--kz:'+(x.order_id?kolorZlecenia(x.order_id):'#9ca3af')+'" title="'+esc(tyt+((x.miasto||z?.miasto)?', '+(x.miasto||z.miasto):'')+' – '+o.map(y=>osoby[Number(y.user_id)]?.full_name||'').join(', '))+'">'
+        + link + '<b>'+esc(tyt)+((x.miasto||z?.miasto)?' <span class="os">'+esc(x.miasto||z.miasto)+'</span>':'')+'</b>' + (x.order_id?'</a>':'</span>')
+        + '<span class="os">'+o.length+' os.: '+esc(ludzie)+czesc+'</span></div>';
+    }).join('');
+  };
+  let h = '<table class="ha-t ha-tz"><thead><tr><th></th>'+dni.map(d=>'<th class="'+(d===DZIS?'dzis':'')+'">'+krotka(d)+'</th>').join('')+'</tr></thead><tbody>';
+  h += '<tr><th>Montaże</th>'+dni.map(d=>{
+    const ztermin = D.zamowienia.filter(z=>z.montaz===d && !D.grafik.some(x=>x.data===d && x.tryb==='install' && Number(x.order_id)===Number(z.id)));
+    return td(d, pola(d,'install') + ztermin.map(z=>'<div class="ha-zl brak"><a href="order_details.html?id='+z.id+'#przebieg"><b>⚠ '+esc(z.klient)+'</b></a><span class="os">montaż w zamówieniu, nikt nie przypisany</span></div>').join(''));
+  }).join('')+'</tr>';
+  h += '<tr><th>Stolarnia</th>'+dni.map(d=>td(d, pola(d,'workshop'))).join('')+'</tr>';
+  if(D.grafik.some(x=>x.tryb==='custom' && dni.includes(x.data))) h += '<tr><th>Inne</th>'+dni.map(d=>td(d, pola(d,'custom'))).join('')+'</tr>';
+  const NB = {leave:'urlop', day_off:'wolne', sick:'L4'};
+  h += '<tr><th>Nieobecni</th>'+dni.map(d=>{ const g = D.grafik.filter(x=>x.data===d && NB[x.tryb]); return td(d, g.length ? '<div class="ha-nieob">'+g.map(x=>esc(imie(x.user_id))+' <i>('+NB[x.tryb]+')</i>').join(', ')+'</div>' : ''); }).join('')+'</tr>';
+  if(w.pokaz_etapy!==false && D.etapy.length) h += '<tr><th>Etapy</th>'+dni.map(d=>{ const e = D.etapy.filter(x=>etapNaDzien(x,d)); return td(d, e.length ? '<details><summary>'+e.length+' etap(y)</summary>'+e.map(x=>'<span class="ha-chip" style="border-left-color:'+kolor(x.etap)+'">'+esc(x.klient)+' – '+esc(S.etapy[x.etap]||x.etap)+(x.status==='zrobiony'?' ✔':'')+'</span>').join('')+'</details>' : ''); }).join('')+'</tr>';
+  if(w.pokaz_dostawy!==false) h += '<tr><th>Dostawy</th>'+dni.map(d=>{ const x = D.dostawy.filter(y=>y.termin_dostawy===d); return td(d, x.length ? '<details><summary>🚚 '+x.length+' dostaw'+(x.length===1?'a':(x.length<5?'y':''))+'</summary>'+x.map(y=>'<span class="ha-chip" style="border-left-color:'+kolor('dostawa')+'">'+esc(y.dostawca||'?')+(y.zamowienie_id?' → '+esc(y.klient||'#'+y.zamowienie_id):' (nieprzypisana)')+'</span>').join('')+'</details>' : ''); }).join('')+'</tr>';
+  $h('haWidok').innerHTML = h+'</tbody></table><div class="ha-muted" style="margin-top:6px">Jedno pole = jedno zlecenie (kolor stały dla zlecenia), pod nazwą ekipa. ⚠ – montaż wpisany w zamówieniu, ale nikt nie jest przypisany w grafiku. Kliknij klienta, żeby otworzyć kartę z przebiegiem.</div>';
 }
 
 function rysujOs(w, D){
