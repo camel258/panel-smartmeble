@@ -66,7 +66,7 @@ foreach ($paczka as $msg) {
         'protocolVersion' => in_array($chce, $wersje, true) ? $chce : $wersje[0],
         'capabilities' => ['tools' => ['listChanged' => false]],
         'serverInfo' => ['name' => 'panel-smartmeble', 'title' => 'Panel SMART MEBLE – grafik', 'version' => '1.0.0'],
-        'instructions' => "Panel zamówień SMART MEBLE (stolarnia). Narzędzia: grafik pracy, przepracowane dni, przypisania monterów, karta zamówienia, zmiana pól i statusu zamówień, uwagi, wpłaty, zakończenie zamówień. "
+        'instructions' => "Panel zamówień SMART MEBLE (stolarnia). Narzędzia: grafik pracy, przepracowane dni, przypisania monterów, karta zamówienia, zmiana pól i statusu zamówień, uwagi, wpłaty, zakończenie zamówień; Harmonogram AI (harmonogram_*: wspólny czat z panelu, etapy zleceń, dostawy z poczty, kolejka zleceń zmian). "
           . "Zalogowany: {$user['full_name']}. Zasady: (1) najpierw ustal id pracowników („pracownicy”) i zamówień („zamowienia_szukaj”) – nie zgaduj; "
           . "(2) każda zmiana (grafik_zmien, przypisania_zmien, zamowienia_zmien, uwagi_dodaj, wplaty_dodaj, zamowienia_zakoncz) to tylko PODGLĄD; pokaż użytkownikowi podsumowanie i zapisuj narzędziem „zatwierdz” wyłącznie po jego wyraźnej zgodzie; "
           . "(3) przy niejasnościach (nazwisko pasuje do kilku osób lub zamówień, brak zamówienia w panelu) zapytaj użytkownika zamiast wybierać; "

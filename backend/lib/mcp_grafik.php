@@ -127,7 +127,73 @@ function mcp_narzedzia(): array {
     ['name' => 'cofnij', 'description' => 'Cofa zapisaną paczkę zmian (numer z „historia”). Przywraca stan sprzed paczki; wiersze zmienione później w panelu pomija i je wypisuje. Używaj tylko na wyraźną prośbę użytkownika.',
       'inputSchema' => ['type' => 'object', 'properties' => ['paczka' => ['type' => 'integer']], 'required' => ['paczka']],
       'annotations' => ['destructiveHint' => true]],
+    // ── Harmonogram AI (tylko HARMONOGRAM_UZYTKOWNICY) – te same dane co zakładka harmonogram_ai.html ──
+    ['name' => 'harmonogram_czat', 'description' => 'Wspólny czat zakładki Harmonogram AI w panelu (Kamil, Daniel i AI panelu): ostatnie wiadomości z autorem i datą oraz propozycje zmian z ich stanem. Czytaj na początku rozmowy o planowaniu, żeby kontynuować ustalenia.',
+      'inputSchema' => ['type' => 'object', 'properties' => ['limit' => ['type' => 'integer', 'default' => 30, 'description' => 'Ile ostatnich wiadomości (max 200)'], 'od_id' => ['type' => 'integer', 'description' => 'Tylko wiadomości o id większym niż to']]],
+      'annotations' => ['readOnlyHint' => true]],
+    ['name' => 'harmonogram_napisz', 'description' => 'Dopisuje wiadomość do wspólnego czatu Harmonogramu AI w panelu (podpisaną: zalogowana osoba, przez Claude). Używaj, gdy użytkownik chce zostawić ustalenie, notatkę lub podsumowanie widoczne dla drugiej osoby w panelu. AI panelu nie odpowiada automatycznie na takie wpisy.',
+      'inputSchema' => ['type' => 'object', 'properties' => ['tresc' => ['type' => 'string']], 'required' => ['tresc']]],
+    ['name' => 'harmonogram_przeglad', 'description' => 'Przegląd Harmonogramu AI: etapy zleceń w zakresie dat (rozpiska, zamówienie materiałów, dostawa, produkcja, montaż – plan/fakt, godziny, osoby, status), otwarte pytania od AI, dostawy z poczty zamowienia@ (przypisane i do przypisania), obciążenie (godziny potrzebne vs dostępne z grafiku) i koszty API.',
+      'inputSchema' => ['type' => 'object', 'properties' => ['od' => ['type' => 'string', 'description' => 'RRRR-MM-DD, domyślnie dziś'], 'do' => ['type' => 'string', 'description' => 'RRRR-MM-DD, domyślnie +8 tygodni'], 'zamowienie_id' => ['type' => 'integer']]],
+      'annotations' => ['readOnlyHint' => true]],
+    ['name' => 'harmonogram_etapy_zmien', 'description' => "PODGLĄD zmian etapów zleceń w Harmonogramie AI – niczego nie zapisuje; zwraca kod, zapis narzędziem „harmonogram_zatwierdz” po wyraźnej zgodzie użytkownika. zmiany: [{zamowienie_id, etap (rozpiska|zamowienie|dostawa|produkcja|montaz), plan_od?, plan_do?, fakt_od?, fakt_do?, godziny?, osoby?, status? (planowany|w_toku|zrobiony|przesuniety), notatka?, usun?: true}]. Podawaj tylko zmieniane pola.",
+      'inputSchema' => ['type' => 'object', 'properties' => ['opis' => ['type' => 'string'], 'zmiany' => ['type' => 'array', 'items' => ['type' => 'object']]], 'required' => ['zmiany']]],
+    ['name' => 'harmonogram_zatwierdz', 'description' => 'Zapisuje propozycję z „harmonogram_etapy_zmien” (kod). TYLKO po wyraźnej zgodzie użytkownika. Informacja o zapisie pojawia się we wspólnym czacie w panelu i da się ją tam cofnąć.',
+      'inputSchema' => ['type' => 'object', 'properties' => ['kod' => ['type' => 'string']], 'required' => ['kod']],
+      'annotations' => ['destructiveHint' => true]],
+    ['name' => 'harmonogram_zlecenia', 'description' => 'Kolejka zleceń zmian w panelu (nowe funkcje, widoki, poprawki) – numer ZZ-NNNN, tytuł, kto zlecił, priorytet, status (nowe, w_realizacji, zrobione, odrzucone) i opis.',
+      'inputSchema' => ['type' => 'object', 'properties' => ['status' => ['type' => 'string', 'description' => 'Filtr statusu; puste = wszystkie']]],
+      'annotations' => ['readOnlyHint' => true]],
+    ['name' => 'harmonogram_zlecenie_dodaj', 'description' => 'Dodaje zlecenie zmiany w panelu (nowa funkcja, pole, widok, raport, poprawka), gdy czegoś nie da się zrobić dostępnymi narzędziami. Realizuje je programista (sesja Claude Code panelu) po akceptacji Kamila; Kamil dostaje maila. Opisz konkretnie: co, gdzie w panelu, dla kogo, przykład.',
+      'inputSchema' => ['type' => 'object', 'properties' => ['tytul' => ['type' => 'string'], 'opis' => ['type' => 'string'], 'uzasadnienie' => ['type' => 'string'], 'przyklad' => ['type' => 'string'], 'priorytet' => ['type' => 'string', 'enum' => ['niski', 'sredni', 'wysoki']]], 'required' => ['tytul', 'opis']]],
   ];
+}
+
+// ── Harmonogram AI w konektorze ──
+function mcp_harm(PDO $pdo, array $user, string $nazwa, array $a): array {
+  require_once __DIR__ . '/harmonogram.php';
+  if (!harm_moze($user)) throw new McpBlad('Harmonogram AI jest dostępny tylko dla Kamila i Daniela.');
+  harm_schemat($pdo);
+  try {
+    switch ($nazwa) {
+      case 'harmonogram_czat':
+        $lim = max(1, min(200, (int)($a['limit'] ?? 30)));
+        $st = $pdo->prepare("SELECT id, autor, rola, tresc, akcje_json, DATE_FORMAT(utworzono,'%Y-%m-%d %H:%i') kiedy FROM harm_czat WHERE id > ? ORDER BY id DESC LIMIT {$lim}");
+        $st->execute([(int)($a['od_id'] ?? 0)]);
+        $w = array_reverse($st->fetchAll(PDO::FETCH_ASSOC));
+        foreach ($w as &$m) { $ak = json_decode((string)$m['akcje_json'], true) ?: []; unset($m['akcje_json']);
+          if ($ak) $m['propozycje'] = array_map(fn($x) => trim(($x['opis'] ?? '') . ' [' . ($x['stan'] ?? 'czeka na zatwierdzenie') . ']'), $ak); }
+        return ['wiadomosci' => $w, 'uwaga' => 'Propozycje „czeka na zatwierdzenie” zatwierdza się przyciskiem w zakładce Harmonogram AI w panelu.'];
+      case 'harmonogram_napisz':
+        $t = trim((string)($a['tresc'] ?? '')); if ($t === '') throw new McpBlad('Pusta wiadomość.');
+        $pdo->prepare("INSERT INTO harm_czat(user_id,autor,rola,tresc,utworzono) VALUES(?,?,'user',?,NOW())")->execute([(int)$user['id'], $user['full_name'] . ' (przez Claude)', mb_substr($t, 0, 8000)]);
+        harm_dziennik($pdo, $user, 'konektor_czat', 'Wiadomość z konektora do czatu');
+        return ['ZAPISANO' => true, 'id' => (int)$pdo->lastInsertId()];
+      case 'harmonogram_przeglad':
+        $od = !empty($a['od']) ? harm_data($a['od'], 'od') : date('Y-m-d'); $do = !empty($a['do']) ? harm_data($a['do'], 'do') : date('Y-m-d', strtotime('+8 weeks'));
+        $f = ['od' => $od, 'do' => $do]; if (!empty($a['zamowienie_id'])) $f = ['zamowienie_id' => (int)$a['zamowienie_id']];
+        return ['etapy' => harm_etapy_lista($pdo, $f), 'pytania_otwarte' => harm_pytania_otwarte($pdo),
+          'dostawy' => harm_dostawy_lista($pdo, ['od' => $od, 'do' => $do]), 'do_przypisania' => harm_dostawy_lista($pdo, ['tylko_do_przypisania' => 1]),
+          'obciazenie' => harm_obciazenie($pdo, 4), 'koszty_api' => harm_koszty_tekst(harm_koszty($pdo))];
+      case 'harmonogram_etapy_zmien':
+        $w = harm_t_etapy_zmien($pdo, $user, $a);
+        $w['PODGLAD'] = 'Nic jeszcze nie zapisano. Pokaż zmiany użytkownikowi; po jego zgodzie wywołaj „harmonogram_zatwierdz” z tym kodem.';
+        return $w;
+      case 'harmonogram_zatwierdz':
+        $kod = (string)($a['kod'] ?? ''); $w = harm_zatwierdz($pdo, $user, $kod);
+        $pdo->prepare("INSERT INTO harm_czat(user_id,autor,rola,tresc,utworzono) VALUES(?,?,'system',?,NOW())")
+          ->execute([(int)$user['id'], $user['full_name'], '✔ ' . harm_imie($user) . ' zatwierdził(a) przez Claude: ' . $w['opis'] . ' (kod ' . $kod . ')']);
+        return $w + ['ZAPISANO' => true, 'cofanie' => 'Cofnąć można w zakładce Harmonogram AI albo prosząc Kamila.'];
+      case 'harmonogram_zlecenia':
+        $s = trim((string)($a['status'] ?? ''));
+        $st = $pdo->prepare("SELECT CONCAT('ZZ-',LPAD(id,4,'0')) numer, tytul, autor, priorytet, status, DATE_FORMAT(utworzono,'%Y-%m-%d %H:%i') utworzono, DATE_FORMAT(zmieniono,'%Y-%m-%d %H:%i') zmieniono, opis FROM harm_zlecenia_zmian" . ($s !== '' ? ' WHERE status=?' : '') . ' ORDER BY id DESC LIMIT 100');
+        $st->execute($s !== '' ? [$s] : []);
+        return ['zlecenia' => $st->fetchAll(PDO::FETCH_ASSOC)];
+      case 'harmonogram_zlecenie_dodaj':
+        return harm_t_zlecenie($pdo, $user, $a + ['_zrodlo' => 'konektor Claude']);
+    }
+  } catch (HarmBlad $e) { throw new McpBlad($e->getMessage()); }
+  throw new McpBlad('Nieznane narzędzie.');
 }
 
 function mcp_wywolaj(PDO $pdo, array $user, string $nazwa, array $a): array {
@@ -148,6 +214,8 @@ function mcp_wywolaj(PDO $pdo, array $user, string $nazwa, array $a): array {
     case 'zatwierdz': return mcp_t_zatwierdz($pdo, $user, $a);
     case 'historia': return mcp_t_historia($pdo, $a);
     case 'cofnij': return mcp_t_cofnij($pdo, $user, $a);
+    case 'harmonogram_czat': case 'harmonogram_napisz': case 'harmonogram_przeglad': case 'harmonogram_etapy_zmien':
+    case 'harmonogram_zatwierdz': case 'harmonogram_zlecenia': case 'harmonogram_zlecenie_dodaj': return mcp_harm($pdo, $user, $nazwa, $a);
   }
   throw new McpBlad("Nieznane narzędzie: {$nazwa}");
 }

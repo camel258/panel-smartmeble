@@ -433,13 +433,16 @@ function harm_t_zlecenie(PDO $pdo, array $user, array $a): array {
   $pdo->prepare('INSERT INTO harm_zlecenia_zmian(tytul,opis,uzasadnienie,przyklad,priorytet,user_id,autor,utworzono) VALUES(?,?,?,?,?,?,?,NOW())')
     ->execute([$tytul, $opis, (string)($a['uzasadnienie'] ?? '') ?: null, (string)($a['przyklad'] ?? '') ?: null, $prio, (int)$user['id'], $user['full_name']]);
   $id = (int)$pdo->lastInsertId(); $nr = sprintf('ZZ-%04d', $id);
-  $md = "# {$nr}: {$tytul}\n\n- Zlecił: {$user['full_name']} (czat Harmonogram AI), " . date('Y-m-d H:i') . "\n- Priorytet: {$prio}\n- Status: nowe\n\n## Opis\n{$opis}\n\n## Uzasadnienie\n" . ($a['uzasadnienie'] ?? '—') . "\n\n## Przykład\n" . ($a['przyklad'] ?? '—') . "\n";
+  $zrodlo = (string)($a['_zrodlo'] ?? 'czat Harmonogram AI');
+  $md = "# {$nr}: {$tytul}\n\n- Zlecił: {$user['full_name']} ({$zrodlo}), " . date('Y-m-d H:i') . "\n- Priorytet: {$prio}\n- Status: nowe\n\n## Opis\n{$opis}\n\n## Uzasadnienie\n" . ($a['uzasadnienie'] ?? '—') . "\n\n## Przykład\n" . ($a['przyklad'] ?? '—') . "\n";
   $kat = harm_katalog_zlecen(); if (!is_dir($kat)) @mkdir($kat, 02750, true);
   @file_put_contents($kat . '/' . $nr . '.md', $md);
-  harm_dziennik($pdo, $user, 'zlecenie', "Nowe zlecenie zmiany {$nr}: {$tytul}");
+  harm_dziennik($pdo, $user, 'zlecenie', "Nowe zlecenie zmiany {$nr}: {$tytul} ({$zrodlo})");
+  if ($zrodlo !== 'czat Harmonogram AI') $pdo->prepare("INSERT INTO harm_czat(user_id,autor,rola,tresc,utworzono) VALUES(?,?,'system',?,NOW())")
+    ->execute([(int)$user['id'], $user['full_name'], '📝 ' . harm_imie($user) . " dodał(a) zlecenie zmiany {$nr}: {$tytul} ({$zrodlo})"]);
   $k = harm_uzytkownik($pdo, 1);
   if ($k && $k['email']) @smtp_send($k['email'], envv('SMTP_FROM', 'powiadomienia@smartmeble.pl'), 'Panel – Harmonogram AI', "Nowe zlecenie zmiany {$nr}: {$tytul}",
-    '<div style="font:15px/1.5 Arial,sans-serif"><p>W czacie Harmonogramu AI powstało zlecenie zmiany w panelu (zlecił: ' . htmlspecialchars($user['full_name']) . ').</p><h3>' . $nr . ': ' . htmlspecialchars($tytul) . '</h3><p>' . nl2br(htmlspecialchars($opis)) . '</p><p>Aby je zrealizować, napisz w sesji Claude Code panelu: <b>„zrób zlecenia z kolejki”</b>. Na produkcję trafi dopiero po Twojej akceptacji.</p></div>');
+    '<div style="font:15px/1.5 Arial,sans-serif"><p>Powstało zlecenie zmiany w panelu (zlecił: ' . htmlspecialchars($user['full_name']) . ', ' . htmlspecialchars($zrodlo) . ').</p><h3>' . $nr . ': ' . htmlspecialchars($tytul) . '</h3><p>' . nl2br(htmlspecialchars($opis)) . '</p><p>Aby je zrealizować, napisz w sesji Claude Code panelu: <b>„zrób zlecenia z kolejki”</b>. Na produkcję trafi dopiero po Twojej akceptacji.</p></div>');
   return ['ZAPISANO' => true, 'numer' => $nr, 'informacja' => 'Zlecenie trafiło do kolejki; Kamil dostał maila. Realizuje je sesja Claude Code panelu po poleceniu Kamila.'];
 }
 

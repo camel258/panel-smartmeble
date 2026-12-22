@@ -69,8 +69,17 @@ function harm_mime_dekoduj_nagl(string $v): string {
   $d = @iconv_mime_decode($v, ICONV_MIME_DECODE_CONTINUE_ON_ERROR, 'UTF-8');
   return $d !== false ? $d : mb_decode_mimeheader($v);
 }
+// konwersja do UTF-8 odporna na nieznane nazwy kodowań (PHP 8 rzuca ValueError, np. „windows-1250” w mbstring)
+function harm_utf8(string $t, string $cs): string {
+  $cs = trim($cs, " \t\"'"); if ($cs === '' || strcasecmp($cs, 'UTF-8') === 0 || strcasecmp($cs, 'utf8') === 0) return $t;
+  $alias = ['windows-1250' => 'CP1250', 'win-1250' => 'CP1250', 'cp-1250' => 'CP1250', 'windows-1252' => 'CP1252', 'iso8859-2' => 'ISO-8859-2', 'latin2' => 'ISO-8859-2'];
+  $cs2 = $alias[strtolower($cs)] ?? $cs;
+  try { $r = mb_convert_encoding($t, 'UTF-8', $cs2); if ($r !== false) return $r; } catch (Throwable $e) {}
+  $r = @iconv($cs, 'UTF-8//IGNORE', $t); if ($r !== false && $r !== '') return $r;
+  return mb_convert_encoding($t, 'UTF-8', 'UTF-8');   // ostatecznie: usuń błędne bajty
+}
 function harm_mime_param(string $v, string $p): string {
-  if (preg_match('/' . $p . '\*?=(?:"([^"]*)"|([^;\s]+))/i', $v, $m)) { $r = $m[1] !== '' ? $m[1] : $m[2]; if (preg_match("/^([\w-]+)''(.*)$/", $r, $x)) $r = @mb_convert_encoding(rawurldecode($x[2]), 'UTF-8', $x[1]) ?: rawurldecode($x[2]); return harm_mime_dekoduj_nagl($r); }
+  if (preg_match('/' . $p . '\*?=(?:"([^"]*)"|([^;\s]+))/i', $v, $m)) { $r = $m[1] !== '' ? $m[1] : $m[2]; if (preg_match("/^([\w-]+)''(.*)$/", $r, $x)) $r = harm_utf8(rawurldecode($x[2]), $x[1]); return harm_mime_dekoduj_nagl($r); }
   return '';
 }
 /** Zwraca ['tekst' => …, 'html' => …, 'zalaczniki' => [nazwy]]. */
@@ -95,7 +104,7 @@ function harm_mime_czesci(string $raw, int $glebokosc = 0): array {
   if ($cte === 'base64') $cialo = base64_decode(preg_replace('/\s+/', '', $cialo)) ?: '';
   elseif ($cte === 'quoted-printable') $cialo = quoted_printable_decode($cialo);
   $cs = harm_mime_param($h['content-type'] ?? '', 'charset') ?: 'UTF-8';
-  if (strtoupper($cs) !== 'UTF-8') $cialo = @mb_convert_encoding($cialo, 'UTF-8', $cs) ?: $cialo;
+  $cialo = harm_utf8($cialo, $cs);
   if (str_starts_with($ct, 'text/html')) $o['html'] = $cialo; else $o['tekst'] = $cialo;
   return $o;
 }
@@ -198,7 +207,14 @@ function harm_poczta_mail(PDO $pdo, HarmImap $im, string $folder, int $uid, arra
   $st = $pdo->prepare('SELECT 1 FROM harm_poczta_maile WHERE message_id=?'); $st->execute([$mid]);
   if ($st->fetchColumn()) return;   // ta sama wiadomość w innym folderze (np. Wysłane + folder dostawcy)
   $stat['nowe']++;
-  $folder = mb_convert_encoding($folder, 'UTF-8', 'UTF7-IMAP');   // nazwa do wyświetlania (np. „Rafał technolog”)
+  $folder = mb_convert_encoding($folder, 'UTF-8', 'UTF7-IMAP');
+  // stare maile przełożone przez Dominikę do folderu dostają nową datę na serwerze (SINCE) – liczy się data z nagłówka
+  $odDaty = (string)harm_stan($pdo, 'poczta_od', envv('HARMONOGRAM_POCZTA_OD', '2026-12-14'));
+  if (strtotime($m['data']) < strtotime($odDaty) - 2 * 86400) {
+    $pdo->prepare("INSERT INTO harm_poczta_maile(message_id,folder,uid,od,do_kogo,temat,data,zalaczniki,wynik,utworzono) VALUES(?,?,?,?,?,?,?,'','stary',NOW())")
+      ->execute([$mid, $folder, $uid, mb_substr($m['od'], 0, 250), mb_substr($m['do'], 0, 250), mb_substr($m['temat'], 0, 400), $m['data']]);
+    $stat['pominiete']++; return;
+  }   // nazwa do wyświetlania (np. „Rafał technolog”)
   $a = $m['masowy'] ? null : harm_poczta_analizuj($pdo, $m, $folder);
   $wynik = $m['masowy'] ? 'masowy' : (!$a ? 'blad_analizy' : (!$a['dotyczy_materialow'] ? 'nie_dotyczy' : 'dostawa'));
   $pdo->prepare('INSERT INTO harm_poczta_maile(message_id,folder,uid,od,do_kogo,temat,data,zalaczniki,wynik,analiza_json,utworzono) VALUES(?,?,?,?,?,?,?,?,?,?,NOW())')
