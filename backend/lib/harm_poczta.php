@@ -149,14 +149,23 @@ const HARM_POCZTA_SCHEMAT = ['type' => 'object', 'additionalProperties' => false
     'streszczenie' => ['type' => 'string', 'description' => 'Jedno zdanie po polsku.'],
   ]];
 
+/** Dwa kroki (oszczędność, decyzja Kamila 22.12): tani Haiku przesiewa; dokładny Sonnet czyta tylko maile o materiałach.
+ *  Maile wysłane przez Dominikę (folder Wysłane) od razu do Sonneta – to prawie zawsze zamówienia. */
 function harm_poczta_analizuj(PDO $pdo, array $m, string $folder): ?array {
   $tekst = mb_substr($m['tekst'], 0, 7000);
   $tresc = "Folder: {$folder}\nOd: {$m['od']}\nDo: {$m['do']}\nData: {$m['data']}\nTemat: {$m['temat']}\nZałączniki: " . (implode(', ', $m['zalaczniki']) ?: 'brak') . "\n\n{$tekst}";
-  $r = harm_claude($pdo, 'poczta', ['max_tokens' => 2000, 'system' => harm_poczta_system($pdo), 'output_config' => ['effort' => 'low', 'format' => ['type' => 'json_schema', 'schema' => HARM_POCZTA_SCHEMAT]],
-    'messages' => [['role' => 'user', 'content' => $tresc]]]);
-  if (($r['stop_reason'] ?? '') === 'refusal') return null;
-  $j = json_decode(harm_tekst($r), true);
-  return is_array($j) ? $j : null;
+  $zapytaj = function (string $model, string $effort) use ($pdo, $tresc): ?array {
+    $r = harm_claude($pdo, $model === HARM_MODEL ? 'poczta' : 'poczta_sito', ['model' => $model, 'max_tokens' => 2000, 'system' => harm_poczta_system($pdo),
+      'output_config' => ['effort' => $effort, 'format' => ['type' => 'json_schema', 'schema' => HARM_POCZTA_SCHEMAT]], 'messages' => [['role' => 'user', 'content' => $tresc]]]);
+    if (($r['stop_reason'] ?? '') === 'refusal') return null;
+    $j = json_decode(harm_tekst($r), true);
+    return is_array($j) ? $j : null;
+  };
+  if (!preg_match('/(sent|wys[lł]an)/iu', $folder)) {
+    try { $s = $zapytaj(HARM_MODEL_TANI, 'low'); } catch (HarmBlad $e) { $s = null; if (str_contains($e->getMessage(), 'pulę')) throw $e; }
+    if ($s && empty($s['dotyczy_materialow'])) return $s + ['_model' => 'haiku'];   // nie o materiałach – Sonnet niepotrzebny
+  }
+  return $zapytaj(HARM_MODEL, 'low');
 }
 
 /** Przypisanie sprawdzane przez kod: numer zlecenia z treści albo jeden kandydat „pewne”, którego nazwisko jest w mailu. */

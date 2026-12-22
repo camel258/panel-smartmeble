@@ -8,6 +8,7 @@
 require_once __DIR__ . '/mcp_grafik.php';   // narzędzia konektora (grafik, zamówienia, podgląd/zatwierdzanie/cofanie)
 
 const HARM_MODEL = 'claude-sonnet-5-5';
+const HARM_MODEL_TANI = 'claude-haiku-5-5';   // wstępne przesiewanie poczty (ok. 20× taniej); bez serwerowego modelu zapasowego
 const HARM_URL = 'https://api.anthropic.com/v1/messages';
 // ceny USD za 1 mln tokenów (cennik z 2026-11): [wejście, wyjście, odczyt cache, zapis cache 5 min]
 const HARM_CENY = ['sonnet' => [2.0, 10.0, 0.10, 2.50], 'opus' => [5.0, 25.0, 0.50, 6.25], 'haiku' => [0.10, 0.50, 0.01, 0.125]];
@@ -153,8 +154,8 @@ function harm_claude(PDO $pdo, string $zrodlo, array $req): array {
   if ($klucz === '') throw new HarmBlad('Brak klucza Claude API w ustawieniach panelu.');
   $k = harm_koszty($pdo);
   if ($k['pula'] > 0 && $k['miesiac'] >= $k['pula']) throw new HarmBlad('Wykorzystano miesięczną pulę API (' . $k['pula'] . ' USD). Zmień pulę albo poczekaj do następnego miesiąca.');
-  $req = ['model' => HARM_MODEL, 'max_tokens' => 16000] + $req;
-  $req['fallbacks'] = 'default';   // przy odmowie filtra bezpieczeństwa serwer sam ponowi na modelu zapasowym
+  $req = $req + ['model' => HARM_MODEL, 'max_tokens' => 16000];   // ustawienia z wywołania mają pierwszeństwo
+  if (!str_contains($req['model'], 'haiku')) $req['fallbacks'] = 'default';   // przy odmowie filtra bezpieczeństwa serwer sam ponowi na modelu zapasowym (Haiku tego nie ma)
   $body = json_encode($req, JSON_UNESCAPED_UNICODE);
   for ($proba = 0; ; $proba++) {
     $ch = curl_init(HARM_URL);
@@ -686,8 +687,9 @@ function harm_odpowiedz(PDO $pdo, array $user): int {
   $kontekst = 'Dziś: ' . harm_dzien_tyg($dzis) . ' ' . date('d.m.Y H:i') . '. Ostatnią wiadomość napisał(a): ' . $user['full_name'] . '.';
   $narz = harm_narzedzia(); $akcje = []; $tekst = ''; $krok = 0;
   while (true) {
+    // cache_control na poziomie żądania: API zapamiętuje rosnącą rozmowę – kolejne kroki narzędzi czytają ją z cache (ok. 20× taniej)
     $r = harm_claude($pdo, 'czat', ['system' => array_merge(harm_system(), [['type' => 'text', 'text' => $kontekst]]), 'tools' => $narz, 'messages' => $msgs,
-      'output_config' => ['effort' => 'medium']]);
+      'output_config' => ['effort' => 'medium'], 'cache_control' => ['type' => 'ephemeral']]);
     // json_decode(…, true) zamienia puste {} na [] – API wymaga obiektu w tool_use.input
     $tresc = (array)($r['content'] ?? []);
     foreach ($tresc as $i => $b) if (($b['type'] ?? '') === 'tool_use') $tresc[$i]['input'] = (object)($b['input'] ?? []);
