@@ -609,7 +609,10 @@ function harm_odpowiedz(PDO $pdo, array $user): int {
   while (true) {
     $r = harm_claude($pdo, 'czat', ['system' => array_merge(harm_system(), [['type' => 'text', 'text' => $kontekst]]), 'tools' => $narz, 'messages' => $msgs,
       'output_config' => ['effort' => 'medium']]);
-    $msgs[] = ['role' => 'assistant', 'content' => $r['content']];
+    // json_decode(…, true) zamienia puste {} na [] – API wymaga obiektu w tool_use.input
+    $tresc = (array)($r['content'] ?? []);
+    foreach ($tresc as $i => $b) if (($b['type'] ?? '') === 'tool_use') $tresc[$i]['input'] = (object)($b['input'] ?? []);
+    $msgs[] = ['role' => 'assistant', 'content' => $tresc];
     $tekst .= ($tekst !== '' && harm_tekst($r) !== '' ? "\n\n" : '') . harm_tekst($r);
     if (($r['stop_reason'] ?? '') === 'refusal') { $tekst .= ($tekst ? "\n\n" : '') . '(Claude odmówił odpowiedzi na tę prośbę.)'; break; }
     if (($r['stop_reason'] ?? '') !== 'tool_use') break;
