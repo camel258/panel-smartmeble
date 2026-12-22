@@ -96,7 +96,7 @@ table.t th{font-size:13px;color:var(--mute);font-weight:600}
 <header class="band top">
 <div class="in">
 <h1>Każde zlecenie idzie tą samą drogą – i widać, gdzie stoi</h1>
-<p class="lead">Plan dla SMART MEBLE (Etap C Harmonogramu AI), 22.12.2026. Każde zlecenie przechodzi te same 9 kroków. Terminy liczymy wstecz od dnia montażu, każda osoba widzi tylko swoje zadania, a AI pilnuje, żeby nic nie utknęło. <b>Do decyzji Kamila:</b> akceptacja planu i odpowiedzi na 6 pytań na końcu. Do tego czasu nic nie budujemy.</p>
+<p class="lead">Plan dla SMART MEBLE (Etap C Harmonogramu AI), 22.12.2026. Każde zlecenie przechodzi te same 10 kroków, a <b>na karcie każdego zamówienia</b> widać, co zamówiono, co jedzie, co przyjechało, co pocięte, oklejone i polakierowane. Największy problem, czyli oklejanie, dostaje ekran przy oklejarce i własny harmonogram. Terminy liczymy wstecz od dnia montażu, każda osoba widzi tylko swoje zadania, a AI pilnuje, żeby nic nie utknęło. <b>Do decyzji Kamila:</b> akceptacja planu i odpowiedzi na 6 pytań na końcu. Do tego czasu nic nie budujemy.</p>
 <div class="scroll">
 <div class="tl" id="tl"></div>
 </div>
@@ -105,7 +105,7 @@ table.t th{font-size:13px;color:var(--mute);font-weight:600}
 </header>
 
 <nav class="nav scroll">
-<a href="#zasady">Zasady</a><a href="#kroki">9 kroków</a><a href="#umowa">AI czyta umowę</a><a href="#materialy">Lista materiałów</a><a href="#tablica">Tablica zleceń</a><a href="#karta">Karta zamówienia</a><a href="#kto">Kto co widzi</a><a href="#ai">Nadzór AI</a><a href="#etapy">Kolejność budowy</a><a href="#pytania">Pytania</a>
+<a href="#zasady">Zasady</a><a href="#kroki">10 kroków</a><a href="#umowa">AI czyta umowę</a><a href="#materialy">Lista materiałów</a><a href="#karta">Karta zamówienia</a><a href="#tablet">Ekran przy oklejarce</a><a href="#tablica">Tablica zleceń</a><a href="#kto">Kto co widzi</a><a href="#ai">Nadzór AI</a><a href="#etapy">Kolejność budowy</a><a href="#pytania">Pytania</a>
 </nav>
 
 <section class="band" id="zasady">
@@ -117,7 +117,7 @@ table.t th{font-size:13px;color:var(--mute);font-weight:600}
 <div>
 <table class="t">
 <tr><th>Zasada</th><th>W praktyce</th></tr>
-<tr><td>Jedna droga dla wszystkich zleceń</td><td>9 kroków, zawsze te same, z jednym odpowiedzialnym za każdy krok</td></tr>
+<tr><td>Jedna droga dla wszystkich zleceń</td><td>10 kroków, zawsze te same, z jednym odpowiedzialnym za każdy krok</td></tr>
 <tr><td>Termin wynika z daty montażu</td><td>Zmiana daty montażu w grafiku sama przesuwa wszystkie terminy</td></tr>
 <tr><td>Każdy widzi swoje</td><td>„Moje na dziś”: kilka pozycji, nie cały panel</td></tr>
 <tr><td>Kliknięcie albo jedno zdanie</td><td>Krok zalicza przycisk, WhatsApp („pocięte Nowak”) albo mail od dostawcy rozpoznany przez AI</td></tr>
@@ -130,8 +130,8 @@ table.t th{font-size:13px;color:var(--mute);font-weight:600}
 
 <section class="band soft" id="kroki">
 <div class="in">
-<h2>9 kroków zlecenia: kto, kiedy i co znaczy „zrobione”</h2>
-<p>Terminy to cele, a nie sztywne reguły. Różne rodzaje montażu (np. kuchnia, szafa, zabudowa) dostaną własne normy, a AI z czasem zaproponuje ich poprawki na podstawie faktycznych dat.</p>
+<h2>10 kroków zlecenia: kto, kiedy i co znaczy „zrobione”</h2>
+<p>Lakierowanie frontów idzie równolegle do płyt (tylko gdy zlecenie ma fronty lakierowane). Terminy to cele, a nie sztywne reguły. Różne rodzaje montażu (np. kuchnia, szafa, zabudowa) dostaną własne normy, a AI z czasem zaproponuje ich poprawki na podstawie faktycznych dat.</p>
 <div class="steps" id="steps"></div>
 </div>
 </section>
@@ -203,11 +203,11 @@ table.t th{font-size:13px;color:var(--mute);font-weight:600}
 <section class="band" id="tablica">
 <div class="in">
 <h2>Tablica nadchodzących zleceń: gdzie się pali, widać w sekundę</h2>
-<p>Zlecenia są ułożone według daty montażu. Każda kropka to jeden z 9 kroków, a kolumna „Następny krok” mówi, kto ma co zrobić i do kiedy. Tę tablicę ogląda Daniel każdego ranka.</p>
+<p>Zlecenia są ułożone według daty montażu. Każda kropka to jeden z 10 kroków, a kolumna „Następny krok” mówi, kto ma co zrobić i do kiedy. Tę tablicę ogląda Daniel każdego ranka.</p>
 <div class="legend"><span><i class="d ok"></i>zrobione</span><span><i class="d due"></i>termin w ciągu 7 dni</span><span><i class="d late"></i>spóźnione</span><span><i class="d"></i>jeszcze nie teraz</span></div>
 <div class="scroll">
 <table class="board stack" id="board">
-<thead><tr><th>Montaż</th><th>Zlecenie</th><th>9 kroków</th><th>Następny krok</th><th>Stan</th></tr></thead>
+<thead><tr><th>Montaż</th><th>Zlecenie</th><th>10 kroków</th><th>Następny krok</th><th>Stan</th></tr></thead>
 <tbody></tbody>
 </table>
 </div>
@@ -217,25 +217,22 @@ table.t th{font-size:13px;color:var(--mute);font-weight:600}
 
 <section class="band soft" id="karta">
 <div class="in">
-<h2>Na karcie zamówienia: jedna sekcja na dole, wszystko o przebiegu</h2>
-<p>Góra karty zostaje bez zmian. Pod nią dochodzi zwijana sekcja „Przebieg zlecenia” z czterema blokami. Szczegóły (każdy mail, każda wiadomość) są o jedno kliknięcie dalej, nie na wierzchu.</p>
+<h2>Na karcie każdego zamówienia: pełny obraz jednego zlecenia</h2>
+<p>Zbiorcze widoki pokazują tylko, gdzie się pali. Analiza dzieje się na karcie zamówienia. Góra karty zostaje bez zmian, a na dole dochodzi sekcja „Przebieg zlecenia”. Główna część to tabela materiałów: dla każdej grupy widać, czy jest zamówiona, w drodze, na miejscu, pocięta, oklejona lub polakierowana, kto to zrobił i kiedy. Planowany dzień cięcia pochodzi z pliku Bartka, a oklejanie z ekranu przy oklejarce. Pod tabelą są ustalenia, montaż i poprawki. Pojedyncze maile i wiadomości otwierają się po kliknięciu.</p>
 <div class="card" id="cardm">
 <div class="hd"><b>Przebieg zlecenia</b><span class="tag due">krok 5: brakuje potwierdzenia blatu</span><small>przykładowe dane</small></div>
 <div class="bx"><div class="pipe" id="pipe"></div></div>
-<div class="bd">
-<div class="bx"><h4>Materiały: 11 z 13 na miejscu</h4>
-<div class="rowl"><span>Fronty lakier – Lakiernia X</span><span class="tag due">potw. 08.01</span></div>
-<div class="rowl"><span>Blat dąb 38 – Dostawca Y</span><span class="tag due">brak potw., M-14 = 30.12</span></div>
-<div class="rowl"><span>Płyty, okucia, uchwyty</span><span class="tag ok">dostarczone</span></div>
+<div class="bx scroll"><h4>Materiały i produkcja</h4>
+<table class="t stack" id="mat"><thead><tr><th>Pozycja</th><th>Zamówione</th><th>Dostawa</th><th>Cięcie</th><th>Oklejanie / lakier</th></tr></thead><tbody></tbody></table>
 </div>
+<div class="bd">
 <div class="bx"><h4>Ustalenia i pytania</h4>
 <div class="rowl"><span>Zmywarka 45 cm (odp. Mateusz N.)</span><span class="tag ok">ustalone</span></div>
 <div class="rowl"><span>Model uchwytów – klient ma dosłać</span><span class="tag due">czeka 3 dni</span></div>
 </div>
-<div class="bx"><h4>Produkcja</h4>
-<div class="rowl"><span>Cięcie CNC – Bartek</span><span>plan do 03.01</span></div>
-<div class="rowl"><span>Oklejanie – Wadim / Boiko</span><span>plan do 06.01 (M-7)</span></div>
+<div class="bx"><h4>Warsztat</h4>
 <div class="rowl"><span>Skręcanie – ekipa Janka</span><span>07–09.01</span></div>
+<div class="rowl"><span>Gotowe do transportu</span><span>plan 12.01</span></div>
 </div>
 <div class="bx"><h4>Montaż i poprawki</h4>
 <div class="rowl"><span>Montaż 13–14.01, ekipa Tomka</span><span>w grafiku</span></div>
@@ -247,7 +244,41 @@ table.t th{font-size:13px;color:var(--mute);font-weight:600}
 </div>
 </section>
 
-<section class="band" id="kto">
+<section class="band" id="tablet">
+<div class="in two">
+<div>
+<h2>Ekran przy oklejarce: dwa kliknięcia na zlecenie</h2>
+<p>Z oklejaniem było najwięcej kłopotów, więc dostaje własne stanowisko. Ekran jest <b>przypisany do maszyny, a nie do osoby</b>: na oklejarce pracują we dwóch (Wadim i Boiko), a czasem ktoś ich zastępuje. Ma własne, stałe logowanie „Oklejarka”, które widzi tylko kolejkę oklejania i nic więcej z panelu. Rano jednym dotknięciem można zaznaczyć, kto dziś przy niej stoi; to nie jest obowiązkowe, ale pomaga w rozliczeniu czasu. Na ekranie widać <b>kolejkę na dziś i jutro</b>, ułożoną według harmonogramu oklejania. Przy każdym zleceniu ma trzy duże przyciski:</p>
+<ul>
+<li><b>Zaczynam</b>: panel zapisuje godzinę, a na karcie zamówienia pojawia się „oklejanie w toku”.</li>
+<li><b>Skończone</b>: krok zaliczony; jeśli oklejał tylko część, wpisuje ją jednym polem (np. „bez cokołów”).</li>
+<li><b>Problem</b>: brak obrzeża, uszkodzona formatka, zła płyta. Zdjęcie: z tabletu albo telefonem na WhatsApp. Daniel dostaje alert, a pozycja trafia do listy do dorobienia.</li>
+</ul>
+<h3>Harmonogram oklejania</h3>
+<p>AI układa kolejkę: zlecenia pocięte, posortowane według terminu M-7, z szacowanym czasem (z norm i z dotychczasowych „zaczynam/skończone”). Daniel przesuwa kolejność palcem lub w panelu, a Wadim zawsze widzi aktualną wersję. Po kilku tygodniach wiadomo, ile naprawdę trwa oklejenie kuchni, więc terminy przestają być zgadywane.</p>
+<h3>To samo dla CNC i lakierni</h3>
+<p><b>CNC:</b> jeśli plik Bartka zawiera plan cięcia (co i kiedy), panel go wczyta, a Bartkowi wystarczy odhaczyć „pocięte” na tym samym tablecie albo przez WhatsApp. <b>Lakiernia:</b> taka sama kolejka z etapami podkład → szlif → lakier → gotowe, bo fronty lakierowane mają kilka dni pracy.</p>
+<h3>Sprzęt: tablet czy Raspberry Pi z monitorem dotykowym?</h3>
+<table class="t">
+<tr><th></th><th>Tablet Android 10–11"</th><th>Raspberry Pi 5 + monitor dotykowy 15–16"</th></tr>
+<tr><td>Koszt (szacunek)</td><td>ok. 700–1000 zł z etui i uchwytem</td><td>ok. 1200–1800 zł z obudową, zasilaczem i uchwytem VESA</td></tr>
+<tr><td>Ekran</td><td>mniejszy, ale wystarczy</td><td>duży, czytelny z odległości, przyciski w rękawicach</td></tr>
+<tr><td>Zdjęcie „Problem”</td><td>wbudowany aparat</td><td>brak aparatu; zdjęcie robi się telefonem i wysyła na WhatsApp</td></tr>
+<tr><td>Montaż i trwałość</td><td>łatwo zginie lub spadnie; bateria</td><td>przykręcony na stałe, z prądu, odporny na pył po zamknięciu w obudowie</td></tr>
+<tr><td>Uruchomienie</td><td>w 10 minut</td><td>przygotuję obraz karty SD z trybem kiosku (sam włącza stronę po prądzie)</td></tr>
+</table>
+<p class="note">Moja rekomendacja: przy maszynie, która stoi w jednym miejscu, lepszy jest <b>Raspberry Pi z monitorem przykręconym na stałe</b>: nie ginie, nie rozładowuje się i jest czytelny z daleka. Zdjęcia problemów i tak najłatwiej robić telefonem. Do szybkiego startu (C1) wystarczy dowolny tablet lub stary laptop, bo to zwykła strona panelu.</p>
+</div>
+<div>
+<div class="card" style="max-width:520px;margin-top:6px">
+<div class="hd"><b>Oklejarka</b><span>dziś: Wadim, Boiko</span><span>wt 23.12</span><small>przykładowe dane</small></div>
+<div id="tq"></div>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band soft" id="kto">
 <div class="in">
 <h2>Kto co widzi: „Moje na dziś” zamiast całego panelu</h2>
 <p>Rano każdy dostaje krótką listę (w panelu oraz mailem lub na WhatsApp). Na listę trafia tylko to, co trzeba zrobić dziś albo co jest spóźnione.</p>
@@ -255,7 +286,7 @@ table.t th{font-size:13px;color:var(--mute);font-weight:600}
 </div>
 </section>
 
-<section class="band soft" id="ai">
+<section class="band" id="ai">
 <div class="in two">
 <div>
 <h2>Nadzór AI: pilnuje, ale nie zasypuje wiadomościami</h2>
@@ -264,6 +295,7 @@ table.t th{font-size:13px;color:var(--mute);font-weight:600}
 <tr><td>Codziennie 7:00</td><td>„Moje na dziś” dla każdej osoby</td><td>każdy ze swoją listą</td></tr>
 <tr><td>Codziennie 7:00</td><td>Zagrożone montaże w najbliższych 3 tygodniach i propozycja, co zrobić</td><td>Daniel</td></tr>
 <tr><td>Od razu</td><td>Montaż w grafiku za ≤ 7 dni, a materiał nie dotarł; dostawca przesunął termin poza M-14</td><td>Daniel + Dominika</td></tr>
+<tr><td>Od razu</td><td>Oklejanie lub lakier nie ruszyło, a do M-7 zostały ≤ 2 dni; „Problem” z ekranu przy oklejarce</td><td>Daniel</td></tr>
 <tr><td>Od razu</td><td>Pytanie z umowy czeka ponad 2 dni</td><td>podpisujący</td></tr>
 <tr><td>Po raporcie montera</td><td>Brak lub błąd: lista do dorobienia, pytanie do biura</td><td>Daniel (już działa)</td></tr>
 <tr><td>Piątek</td><td>Tydzień w liczbach: ile kroków na czas, co się spóźnia najczęściej i dlaczego</td><td>Kamil, Daniel</td></tr>
@@ -283,20 +315,22 @@ table.t th{font-size:13px;color:var(--mute);font-weight:600}
 </div>
 </section>
 
-<section class="band" id="etapy">
+<section class="band soft" id="etapy">
 <div class="in">
-<h2>Kolejność budowy: najpierw to, co od razu pokaże stan zleceń</h2>
+<h2>Kolejność budowy: najpierw karta zamówienia i oklejanie</h2>
 <p>Każdy etap działa sam i po każdym robimy przerwę na ocenę z Danielem. Kolejny ruszy dopiero po Twoim OK.</p>
 <div class="plan" id="plan"></div>
 </div>
 </section>
 
-<section class="band soft" id="pytania">
+<section class="band" id="pytania">
 <div class="in">
-<h2>6 pytań przed startem</h2>
+<h2>8 pytań przed startem</h2>
 <ol class="qs">
-<li><b>Boiko</b> nie ma konta w panelu (Wadim ma: „Vadzim KUKHAR”). Czy założyć mu konto, czy oklejanie zgłasza Wadim za obu?</li>
-<li><b>Eksport z Corpusa:</b> czy Gienek może wysłać jeden przykładowy plik (lista formatek, materiałów, okuć) z dowolnego zlecenia? Od niego zależy, jak dokładnie panel wczyta rozpiskę.</li>
+<li><b>Ekran przy oklejarce:</b> Raspberry Pi z monitorem dotykowym (moja rekomendacja) czy tablet? Czy przy oklejarce jest Wi-Fi albo gniazdko sieciowe?</li>
+<li><b>Plik Bartka:</b> co w nim jest i gdzie leży (Excel na dysku, wydruk, program CNC)? Czy ma daty, kiedy co będzie cięte? Wystarczy jeden przykładowy plik albo zdjęcie.</li>
+<li><b>Lakiernia:</b> kto tam pracuje, jakie są etapy (podkład, szlif, lakier, ile dni schnięcia) i czy fronty tnie Bartek na CNC?</li>
+<li><b>Eksport z Corpusa:</b> prośba wysłana do Gienka 22.12 (stolarz@). Pliki ma przesłać Kamilowi.</li>
 <li><b>Pytania z umowy:</b> czy podpisujący ma dostawać je w panelu z mailem (moja propozycja), czy na WhatsApp? Do klienta AI nie pisze samo: prośbę do klienta wysyła podpisujący jednym kliknięciem.</li>
 <li><b>Pomiar:</b> zostawiamy go jako krok 2 przed rozpiską? Jeśli tak, do kiedy powinien być zrobiony (np. M-28)?</li>
 <li><b>Rodzaje montażu:</b> czy wystarczą 3 normy na start (kuchnia, szafy i zabudowy, małe zlecenia), a Daniel je potem doprecyzuje?</li>
@@ -316,12 +350,13 @@ const bl=[
  [[-24,-21,'Umowa → AI','pytania','#b9cfe6'],[-21,-19,'Rozpiska','Rafał / Gienek','#9fc2ea']],
  [[-20,-14,'Zamówienia i dostawy','Dominika + AI z maili','#f2c26b']],
  [[-14,-10,'Cięcie CNC','Bartek','#d9b98c'],[-10,-7,'Oklejanie','Wadim / Boiko','#e6cfae']],
+ [[-14,-7,'Lakiernia – fronty','pocięte → lakier','#c9b8e8']],
  [[-7,-1,'Skręcanie na warsztacie','ekipy / monterzy','#a9d8b8'],[0,2,'Montaż','WhatsApp','#ff9b80']]
 ];
 const gates=[[-21,'rozpisane'],[-14,'płyty są'],[-7,'gotowe do skręcania'],[0,'montaż']];
 const ticks=[-21,-14,-10,-7,0];
 let h='';
-bl.forEach((lane,i)=>{h+='<div class="lane">'+lane.map(b=>`<div class="blk" style="left:${pct(b[0])}%;width:${pct(b[1])-pct(b[0])}%;background:${b[4]}">${esc(b[2])}<span>${esc(b[3])}</span></div>`).join('')+(i==0?gates.map(g=>`<div class="gate" style="left:${pct(g[0])}%;height:${4*46}px"><span class="gl">${esc(g[1])}</span></div>`).join(''):'')+'</div>'});
+bl.forEach((lane,i)=>{h+='<div class="lane">'+lane.map(b=>`<div class="blk" style="left:${pct(b[0])}%;width:${pct(b[1])-pct(b[0])}%;background:${b[4]}">${esc(b[2])}<span>${esc(b[3])}</span></div>`).join('')+(i==0?gates.map(g=>`<div class="gate" style="left:${pct(g[0])}%;height:${5*46}px"><span class="gl">${esc(g[1])}</span></div>`).join(''):'')+'</div>'});
 h='<div style="height:22px"></div>'+h+'<div class="axis">'+ticks.map(t=>`<div class="tick${t==0?' m':''}" style="left:${pct(t)}%"><b></b>${t==0?'M':'M'+t}</div>`).join('')+'</div>';
 document.getElementById('tl').innerHTML=h;
 
@@ -332,8 +367,9 @@ const steps=[
  ['Rozpiska','Rafał / Gienek','lista materiałów kompletna, „Rozpiska gotowa”','M-21','rozpiska'],
  ['Zamówienie','Dominika','każda pozycja zamówiona (AI widzi mail w Wysłanych)','M-20','plyty_zamowione, fronty, okucia'],
  ['Dostawa','AI z maili + kto przyjmuje','wszystkie płyty i okucia na miejscu; fronty i blaty wg terminu','M-14','nowe – z listy materiałów'],
- ['Cięcie CNC','Bartek','pocięte (przycisk lub WhatsApp „pocięte Nowak”)','M-10','plyty_ciete'],
- ['Oklejanie','Wadim, Boiko','oklejone, gotowe do skręcania','M-7','plyty_oklejone'],
+ ['Cięcie CNC','Bartek','pocięte; plan cięcia z pliku Bartka albo z ekranu przy maszynie','M-10','plyty_ciete'],
+ ['Oklejanie','Wadim, Boiko','na tablecie: „zaczynam” i „skończone” przy każdym zleceniu','M-7','plyty_oklejone'],
+ ['Lakiernia (fronty)','lakiernia','fronty pocięte, polakierowane i gotowe; harmonogram lakierni jak dla oklejania','M-7','fronty (dziś tylko „zamówione”)'],
  ['Skręcanie','ekipa warsztatowa lub monterzy (przydziela Daniel)','skręcone i gotowe do transportu','M-1','zamontowane_warsztat, gotowe_transport'],
  ['Montaż i odbiór','ekipa montażowa, potem Daniel','raporty z WhatsApp → 100%, lista do dorobienia pusta, klient odebrał','M → odbiór','w_trakcie_montazu + Poprawki']
 ];
@@ -341,26 +377,47 @@ document.getElementById('steps').innerHTML=steps.map((s,i)=>`<div class="step"><
 
 /* tablica – przykładowe dane */
 const rows=[
- ['Pn 04.01','Nowak – kuchnia, Gdynia','ok ok ok ok ok due todo todo todo','Cięcie CNC – Bartek, do 25.12','due','w ciągu 7 dni'],
- ['Czw 07.01','Zielińska – szafy, Rumia','ok ok ok late todo todo todo todo todo','Zamówienie frontów – Dominika, było do 18.12','late','spóźnione 4 dni'],
- ['Pn 11.01','Kaczmarek – kuchnia + spiżarnia, Sopot','ok ok ok ok due todo todo todo todo','Dostawa blatu – brak potwierdzenia, M-14 = 28.12','due','w ciągu 7 dni'],
- ['Czw 14.01','Wójcik – zabudowa, Gdańsk','ok ok due todo todo todo todo todo todo','Rozpiska – Gienek, do 24.12','due','w ciągu 7 dni'],
- ['Pn 18.01','Lewandowski – garderoba, Chwaszczyno','ok ok todo todo todo todo todo todo todo','Rozpiska – Rafał, do 28.12','ok','na czas'],
- ['Pt 29.01','Mazur – kuchnia, Gdańsk','ok due todo todo todo todo todo todo todo','Pomiar – nieumówiony, do 01.01 (M-28)','due','do umówienia']
+ ['Pn 04.01','Nowak – kuchnia, Gdynia','ok ok ok ok ok due todo todo todo todo','Cięcie CNC – Bartek, do 25.12','due','w ciągu 7 dni'],
+ ['Czw 07.01','Zielińska – szafy, Rumia','ok ok ok late todo todo todo todo todo todo','Zamówienie frontów – Dominika, było do 18.12','late','spóźnione 4 dni'],
+ ['Pn 11.01','Kaczmarek – kuchnia + spiżarnia, Sopot','ok ok ok ok due todo todo todo todo todo','Dostawa blatu – brak potwierdzenia, M-14 = 28.12','due','w ciągu 7 dni'],
+ ['Czw 14.01','Wójcik – zabudowa, Gdańsk','ok ok due todo todo todo todo todo todo todo','Rozpiska – Gienek, do 24.12','due','w ciągu 7 dni'],
+ ['Pn 18.01','Lewandowski – garderoba, Chwaszczyno','ok ok todo todo todo todo todo todo todo todo','Rozpiska – Rafał, do 28.12','ok','na czas'],
+ ['Pt 29.01','Mazur – kuchnia, Gdańsk','ok due todo todo todo todo todo todo todo todo','Pomiar – nieumówiony, do 01.01 (M-28)','due','do umówienia']
 ];
 document.querySelector('#board tbody').innerHTML=rows.map(r=>`<tr><td><b>${esc(r[0])}</b></td><td>${esc(r[1])}</td><td><div class="dots">${r[2].split(' ').map(c=>`<i class="d ${c=='todo'?'':c}"></i>`).join('')}</div></td><td>${esc(r[3])}</td><td><span class="tag ${r[4]}">${esc(r[5])}</span></td></tr>`).join('');
 addEventListener('claude:export',e=>e.detail.setRows('#board',rows.map(r=>({'Montaż':r[0],'Zlecenie':r[1],'Następny krok':r[3],'Stan':r[5]}))));
 
 /* pipeline na karcie */
-const pp=[['Umowa','ok'],['Pomiar','ok'],['Rozpiska','ok'],['Zamówienie','ok'],['Dostawa','due'],['Cięcie',''],['Oklejanie',''],['Skręcanie',''],['Montaż','']];
+const pp=[['Umowa','ok'],['Pomiar','ok'],['Rozpiska','ok'],['Zamówienie','ok'],['Dostawa','due'],['Cięcie',''],['Oklejanie',''],['Lakiernia','due'],['Skręcanie',''],['Montaż','']];
 document.getElementById('pipe').innerHTML=pp.map(p=>`<div class="${p[1]}">${esc(p[0])}</div>`).join('');
+
+/* tabela materiałów na karcie */
+const mat=[
+ ['Płyta korpus biała 18 (12 ark.)','ok|15.12 Dominika','ok|dostarczone 19.12','due|plan 02.01 (plik Bartka)','todo|kolejka oklejarki 05.01'],
+ ['Płyta dąb 18 – półki (3 ark.)','ok|15.12','ok|dostarczone 19.12','due|plan 02.01','todo|kolejka 05.01'],
+ ['Fronty MDF lakier sage (14 szt.)','ok|MDF 16.12','ok|dostarczone 18.12','ok|pocięte 20.12','due|podkład 22.12 ✓, lakier do 05.01'],
+ ['Blat dąb 38 (2 elem.)','ok|17.12','late|brak potwierdzenia','',''],
+ ['Okucia Blum (zawiasy, szuflady)','ok|15.12','ok|dostarczone 18.12','',''],
+ ['Uchwyty czarne 160','todo|czeka na model od klienta','','','']
+];
+const cell=c=>{if(!c)return '<td>—</td>';const [k,t]=c.split('|');return `<td><i class="d ${k=='todo'?'':k}" style="display:inline-block;vertical-align:-2px;margin-right:6px"></i>${esc(t)}</td>`};
+document.querySelector('#mat tbody').innerHTML=mat.map(r=>`<tr><td><b>${esc(r[0])}</b></td>${r.slice(1).map(cell).join('')}</tr>`).join('');
+
+/* tablet */
+const tq=[
+ ['Nowak – kuchnia','pocięte 22.12 · 38 formatek · M-7: 28.12','w toku od 7:40'],
+ ['Lewandowski – garderoba','pocięte 22.12 · 24 formatki · M-7: 11.01',''],
+ ['Kaczmarek – kuchnia (korpusy)','cięcie jutro wg planu Bartka','jutro']
+];
+document.getElementById('tq').innerHTML=tq.map((q,i)=>`<div class="bx"><div class="rowl" style="border:0"><b>${esc(q[0])}</b>${q[2]?`<span class="tag ${i==0?'due':''}">${esc(q[2])}</span>`:''}</div><div class="note" style="margin:2px 0 8px">${esc(q[1])}</div>${i<2?`<div style="display:flex;gap:8px;flex-wrap:wrap">${(i==0?['Skończone','Problem']:['Zaczynam','Problem']).map(b=>`<span style="flex:1;min-width:110px;text-align:center;padding:11px;border-radius:8px;font-weight:600;${b=='Problem'?'border:2px solid var(--late);color:var(--late)':'background:var(--ink);color:var(--bg)'}">${b}</span>`).join('')}</div>`:''}</div>`).join('');
 
 /* role */
 const roles=[
  ['Technolog','Rafał, Gienek',['Zlecenia do rozpisania, od najpilniejszego (M-21)','Szkic materiałów z umowy i ustalenia','Import z Corpusa albo rozpiska z Claude']],
  ['Zamówienia','Dominika',['Pozycje do zamówienia pogrupowane wg dostawcy','Dostawy bez potwierdzenia terminu','Dostawy zagrażające M-14']],
- ['CNC','Bartek',['Co ciąć dziś i jutro: tylko zlecenia, których płyty już są','Zgłoszenie: przycisk lub WhatsApp „pocięte Nowak”']],
- ['Oklejanie','Wadim, Boiko',['Co okleić (pocięte), według terminu M-7','Zgłoszenie jak wyżej']],
+ ['CNC','Bartek',['Jego plik z planem cięcia wczytany do panelu','Pocięte: ekran przy maszynie, przycisk lub WhatsApp „pocięte Nowak”']],
+ ['Oklejarka','Wadim i Boiko (lub zastępstwo)',['Ekran przypisany do maszyny: kolejka na dziś i jutro','Zaczynam / Skończone / Problem']],
+ ['Lakiernia','osoby z lakierni',['Kolejka frontów według terminu M-7','Etapy: podkład, szlif, lakier, gotowe']],
  ['Warsztat','ekipy: Janek, Krzysiek, Mykola i inni',['Co skręcać, według grafiku Daniela','Braki zgłaszane na WhatsApp → lista do dorobienia']],
  ['Montaż','ekipy montażowe',['Grafik i adres na jutro','Raport głosówką, tekstem lub zdjęciem (działa)']],
  ['Kierownik produkcji','Daniel',['Tablica nadchodzących zleceń','Alerty o zagrożonych montażach','Grafik i przydział ekip (jak dziś)']],
@@ -370,11 +427,11 @@ document.getElementById('roles').innerHTML=roles.map(r=>`<div class="role"><h3>$
 
 /* etapy budowy */
 const plan=[
- ['C1','Ścieżka i tablica','9 kroków na istniejącej liście kontrolnej: terminy liczone od daty montażu, osoby odpowiedzialne, kolory. Tablica nadchodzących zleceń i sekcja „Przebieg zlecenia” na karcie zamówienia. Dane są już w panelu, więc od pierwszego dnia widać, gdzie się pali.','ok. 2 dni pracy, bez nowych kosztów API'],
- ['C2','AI czyta umowę','Analiza PDF-ów po wgraniu: szkic materiałów, pytania do podpisującego, lista rzeczy do dosłania przez klienta, odpowiedzi w Ustaleniach zlecenia. Test na 10 ostatnich umowach przed włączeniem.','ok. 2 dni; ok. 0,30–0,60 zł za umowę'],
- ['C3','Lista materiałów i zamówienia','Lista pozycji zlecenia (import z Corpusa i edycja z Claude), widok Dominiki według dostawców, dopasowanie maili (Wysłane, potwierdzenia, WZ) do pozycji, a nie tylko do zlecenia.','ok. 3 dni; potrzebny przykładowy eksport z Corpusa'],
- ['C4','Produkcja','Widoki „do cięcia”, „do oklejenia” i „do skręcania”, zgłaszanie przyciskiem lub przez WhatsApp (Bartek, Wadim, ekipy warsztatowe), skręcanie w grafiku Daniela.','ok. 2 dni'],
- ['C5','„Moje na dziś” i alerty','Poranne listy 7:00 dla każdej osoby, natychmiastowe alerty o zagrożonych montażach, piątkowe podsumowanie, normy według rodzaju montażu z podpowiedziami AI.','ok. 2 dni; grosze dziennie (Haiku)']
+ ['C1','Karta zamówienia i ekran przy oklejarce','Sekcja „Przebieg zlecenia” na dole każdej karty (10 kroków z terminami, dostawy przypięte do zlecenia, ustalenia, raporty, poprawki). Ekran przypisany do oklejarki (zaczynam / skończone / problem) i harmonogram oklejania układany przez AI, poprawiany przez Daniela.','ok. 3 dni; potrzebny ekran przy oklejarce (na start dowolny tablet lub laptop)'],
+ ['C2','Lista materiałów i dostawy','Lista pozycji zlecenia (import z Corpusa, rozpiska z Claude), widok Dominiki według dostawców, dopasowanie maili (Wysłane, potwierdzenia, WZ) do pozycji: na karcie widać, co zamówione, w drodze i na miejscu.','ok. 3 dni; potrzebny przykładowy eksport z Corpusa'],
+ ['C3','CNC, lakiernia, skręcanie','Wczytanie pliku Bartka (plan cięcia), kolejka lakierni z etapami, skręcanie w grafiku Daniela, zgłaszanie z ekranu przy maszynie lub przez WhatsApp.','ok. 2–3 dni; potrzebny plik Bartka'],
+ ['C4','AI czyta umowę','Analiza PDF-ów po wgraniu: szkic materiałów, pytania do podpisującego, lista rzeczy do dosłania przez klienta, odpowiedzi w Ustaleniach zlecenia. Test na 10 ostatnich umowach.','ok. 2 dni; ok. 0,30–0,60 zł za umowę'],
+ ['C5','Tablica, „Moje na dziś” i alerty','Tablica nadchodzących zleceń, poranne listy 7:00, alerty o zagrożonych montażach, piątkowe podsumowanie, normy według rodzaju montażu.','ok. 2 dni; grosze dziennie (Haiku)']
 ];
 document.getElementById('plan').innerHTML=plan.map(p=>`<div class="ph"><b class="id">${esc(p[0])}</b><div><h3>${esc(p[1])}</h3><p>${esc(p[2])}</p><small>${esc(p[3])}</small></div></div>`).join('');
 }
