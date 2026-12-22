@@ -158,6 +158,16 @@ function mcp_narzedzia(): array {
       'inputSchema' => ['type' => 'object', 'properties' => new stdClass()], 'annotations' => ['readOnlyHint' => true]],
     ['name' => 'harmonogram_decyzja', 'description' => 'TYLKO KAMIL: decyzja w sprawie pozycji z „harmonogram_do_decyzji”. rodzaj i id dokładnie jak na liście; decyzja: tak|nie; komentarz opcjonalny. Zatwierdzona zmiana zapisuje się od razu.',
       'inputSchema' => ['type' => 'object', 'properties' => ['rodzaj' => ['type' => 'string', 'enum' => ['oczekujaca', 'propozycja', 'zmiana', 'sugestia']], 'id' => ['type' => 'string'], 'decyzja' => ['type' => 'string', 'enum' => ['tak', 'nie']], 'komentarz' => ['type' => 'string']], 'required' => ['rodzaj', 'id', 'decyzja']]],
+    ['name' => 'harmonogram_raporty', 'description' => 'Raporty z montaży od monterów (WhatsApp – tekst, głosówki, zdjęcia, złożone przez AI): zlecenie, co zrobiono, postęp %, problemy, brakujące materiały, do dorobienia, oryginalne wiadomości. Filtry: dzień, od dnia, zlecenie, tylko niesprawdzone.',
+      'inputSchema' => ['type' => 'object', 'properties' => ['dzien' => ['type' => 'string', 'description' => 'RRRR-MM-DD'], 'od' => ['type' => 'string', 'description' => 'RRRR-MM-DD'], 'zamowienie_id' => ['type' => 'integer'],
+        'tylko_niesprawdzone' => ['type' => 'boolean'], 'limit' => ['type' => 'integer', 'default' => 40]]], 'annotations' => ['readOnlyHint' => true]],
+    ['name' => 'harmonogram_do_dorobienia', 'description' => 'Lista rzeczy do dorobienia/poprawienia w stolarni zgłoszonych przez monterów (domyślnie tylko nowe). Np. „co jest do dorobienia na jutro?”.',
+      'inputSchema' => ['type' => 'object', 'properties' => ['zamowienie_id' => ['type' => 'integer'], 'wszystkie' => ['type' => 'boolean', 'description' => 'także przeniesione/zrobione/odrzucone']]], 'annotations' => ['readOnlyHint' => true]],
+    ['name' => 'harmonogram_dorobienie_zmien', 'description' => 'Zmiana pozycji do dorobienia (zapis od razu, ślad w dzienniku): stan nowe|zrobione|odrzucone, poprawka opisu, ilości, pilności lub zlecenia. Przeniesienie do modułu Poprawek zlecenia robi człowiek w panelu (zmienia status zlecenia).',
+      'inputSchema' => ['type' => 'object', 'properties' => ['id' => ['type' => 'integer'], 'stan' => ['type' => 'string', 'enum' => ['nowe', 'zrobione', 'odrzucone']], 'zamowienie_id' => ['type' => 'integer'],
+        'co' => ['type' => 'string'], 'opis' => ['type' => 'string'], 'ilosc' => ['type' => 'string'], 'pilne' => ['type' => 'boolean']], 'required' => ['id']]],
+    ['name' => 'harmonogram_whatsapp_napisz', 'description' => 'Wysyła wiadomość WhatsApp do montera (pracownik_id z „pracownicy”), podpisaną jako firma. Działa tylko, gdy monter pisał w ostatnich 24 h (zasada WhatsApp). Pisz krótko, w języku montera. Tylko na wyraźne polecenie użytkownika.',
+      'inputSchema' => ['type' => 'object', 'properties' => ['pracownik_id' => ['type' => 'integer'], 'tresc' => ['type' => 'string']], 'required' => ['pracownik_id', 'tresc']]],
     ['name' => 'harmonogram_zlecenia', 'description' => 'Kolejka zleceń zmian w panelu (nowe funkcje, widoki, poprawki) – numer ZZ-NNNN, tytuł, kto zlecił, priorytet, status (nowe, w_realizacji, zrobione, odrzucone) i opis.',
       'inputSchema' => ['type' => 'object', 'properties' => ['status' => ['type' => 'string', 'description' => 'Filtr statusu; puste = wszystkie']]],
       'annotations' => ['readOnlyHint' => true]],
@@ -229,6 +239,23 @@ function mcp_harm(PDO $pdo, array $user, string $nazwa, array $a): array {
       case 'harmonogram_decyzja':
         $r = harm_decyzja($pdo, $user, (string)($a['rodzaj'] ?? ''), (string)($a['id'] ?? ''), ($a['decyzja'] ?? '') === 'tak', (string)($a['komentarz'] ?? ''), 'claude');
         return ['ZAPISANO' => true, 'opis' => $r['opis'], 'informacja' => !empty($r['sugestia']) ? 'Sugestia zaakceptowana – wykonaj ją teraz dostępnymi narzędziami, jeśli to zmiana danych.' : ''];
+      case 'harmonogram_raporty':
+        require_once __DIR__ . '/whatsapp.php';
+        $r = wa_raporty($pdo, ['dzien' => $a['dzien'] ?? null, 'od' => $a['od'] ?? null, 'zlecenie' => $a['zamowienie_id'] ?? null, 'niesprawdzone' => !empty($a['tylko_niesprawdzone']), 'limit' => $a['limit'] ?? 40]);
+        foreach ($r as &$x) { $x['wiadomosci'] = array_map(fn($w) => ($w['kierunek'] === 'in' ? 'monter' : 'my') . " {$w['g']}: " . ($w['transkrypcja'] ? 'głosówka: ' . $w['transkrypcja'] : ($w['tekst'] ?: '[' . $w['typ'] . ']')), $x['wiadomosci']); unset($x['telefon']); }
+        return ['raporty' => $r, 'uwaga' => 'Raporty monterów z WhatsApp (AI złożyło je z wiadomości, zdjęć i głosówek). Zdjęcia są w panelu: Harmonogram AI → Raporty z montaży.'];
+      case 'harmonogram_do_dorobienia':
+        require_once __DIR__ . '/whatsapp.php';
+        return ['pozycje' => wa_do_dorobienia($pdo, ['wszystkie' => !empty($a['wszystkie']), 'zlecenie' => $a['zamowienie_id'] ?? null]), 'stany' => WA_DOROBIENIE_STAN];
+      case 'harmonogram_dorobienie_zmien':
+        require_once __DIR__ . '/whatsapp.php';
+        return wa_dorobienie_zmien($pdo, $user, (int)($a['id'] ?? 0), array_intersect_key($a, array_flip(['stan', 'zamowienie_id', 'co', 'opis', 'ilosc', 'pilne'])), 'claude');
+      case 'harmonogram_whatsapp_napisz':
+        require_once __DIR__ . '/whatsapp.php';
+        $n = null;
+        if (!empty($a['pracownik_id'])) { $st = $pdo->prepare('SELECT telefon FROM wa_numery WHERE user_id=? AND aktywny=1 LIMIT 1'); $st->execute([(int)$a['pracownik_id']]); $n = $st->fetchColumn() ?: null; }
+        if (!$n) throw new McpBlad('Ten pracownik nie ma numeru WhatsApp w panelu (Harmonogram AI → WhatsApp – numery).');
+        try { return wa_napisz($pdo, $user, $n, (string)($a['tresc'] ?? ''), 'claude'); } catch (WaBlad $e) { throw new McpBlad($e->getMessage()); }
     }
   } catch (HarmBlad $e) { throw new McpBlad($e->getMessage()); }
   throw new McpBlad('Nieznane narzędzie.');
@@ -263,7 +290,8 @@ function mcp_wywolaj_wew(PDO $pdo, array $user, string $nazwa, array $a): array 
     case 'harmonogram_czat': case 'harmonogram_napisz': case 'harmonogram_przeglad': case 'harmonogram_etapy_zmien': case 'harmonogram_dostawy_zmien':
     case 'harmonogram_zatwierdz': case 'harmonogram_zlecenia': case 'harmonogram_zlecenie_dodaj':
     case 'harmonogram_ustalenia': case 'harmonogram_ustalenie_dodaj': case 'harmonogram_ustalenie_nieaktualne': case 'harmonogram_dziennik': case 'harmonogram_cofnij':
-    case 'harmonogram_do_decyzji': case 'harmonogram_decyzja': return mcp_harm($pdo, $user, $nazwa, $a);
+    case 'harmonogram_do_decyzji': case 'harmonogram_decyzja':
+    case 'harmonogram_raporty': case 'harmonogram_do_dorobienia': case 'harmonogram_dorobienie_zmien': case 'harmonogram_whatsapp_napisz': return mcp_harm($pdo, $user, $nazwa, $a);
   }
   throw new McpBlad("Nieznane narzędzie: {$nazwa}");
 }

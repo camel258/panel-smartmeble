@@ -42,13 +42,25 @@
 .hk-wpis .cofnij{margin-left:auto;padding:3px 10px;font-size:12px;border-radius:8px}
 .hk-ust{display:flex;gap:10px;align-items:flex-start}
 .hk-ust .t{flex:1}
+.hk-rap .gl{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.hk-rap .post{display:inline-block;min-width:44px;text-align:center;font-weight:700;border-radius:8px;padding:0 6px;background:var(--field)}
+.hk-rap .pola div{margin:2px 0}.hk-rap .pola b{color:var(--muted);font-weight:600}
+.hk-rap.spr{opacity:.7}
+.hk-zdj{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}
+.hk-zdj img{height:110px;border-radius:8px;border:1px solid var(--border);cursor:zoom-in;object-fit:cover}
+.hk-rozm{max-height:520px;overflow:auto;padding:6px;border:1px solid var(--border);border-radius:10px;background:var(--field)}
+.hk-dym{max-width:78%;margin:5px 0;padding:6px 10px;border-radius:10px;font-size:13.5px;white-space:pre-wrap}
+.hk-dym.in{background:var(--card);border:1px solid var(--border)}.hk-dym.out{background:rgba(52,211,153,.15);margin-left:auto}
+.hk-dym .m{color:var(--muted);font-size:11.5px;margin-top:2px}
+.hk-pilne{color:#f87171;font-weight:700}
+table.hk-tab{border-collapse:collapse;width:100%;font-size:13.5px}table.hk-tab td,table.hk-tab th{border-bottom:1px solid var(--border);padding:6px 8px;text-align:left;vertical-align:top}
 </style>
 </head>
 <body>
 <div class="app">
   <aside class="sidebar"><div class="brand"></div><nav></nav></aside>
   <div class="content">
-    <div id="appTopbar" data-title="Harmonogram AI – do załatwienia" data-subtitle="Decyzje Kamila, dziennik zmian, ustalenia, pytania od AI i maile do przypisania"></div>
+    <div id="appTopbar" data-title="Harmonogram AI – do załatwienia" data-subtitle="Decyzje Kamila, raporty monterów z WhatsApp, do dorobienia, dziennik zmian, ustalenia, pytania i maile"></div>
     <main class="main">
       <div id="err" class="err" style="margin-bottom:10px"></div>
       <div class="hk-gora"><a class="wroc" href="harmonogram_ai.html">← Wróć do czatu</a><span class="hk-zakl" id="hkZakl"></span></div>
@@ -64,7 +76,9 @@ const $h = id => document.getElementById(id);
 const esc = v => String(v==null?'':v).replace(/[&<>"']/g, s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[s]));
 function blad(e){ let m=String(e&&e.message||e); try{ const j=JSON.parse(m); m=j.details||j.error||m; }catch(_){} return m; }
 const API = 'harmonogram.php';
-const ZAKL = [['zatwierdz','Do zatwierdzenia przez Kamila','do_zatwierdzenia'],['dziennik','Dziennik zmian',null],['ustalenia','Ustalenia',null],['pytania','Pytania od AI','pytania'],['maile','Maile do przypisania','maile']];
+const ZAKL = [['zatwierdz','Do zatwierdzenia przez Kamila','do_zatwierdzenia'],['raporty','Raporty z montaży',null],['dorobienia','Do dorobienia',null],['dziennik','Dziennik zmian',null],['ustalenia','Ustalenia',null],['pytania','Pytania od AI','pytania'],['maile','Maile do przypisania','maile'],['whatsapp','WhatsApp – numery',null]];
+let RF = {dzien:'', niesprawdzone:''}, DDw = false, WAtel = '';
+const WA_URL = id => '/backend/api/harmonogram.php?akcja=wa_plik&id='+id;
 let DZ = {kto:'', zlecenie:'', dzien:'', zrodlo:''};
 let D = null, akt = (location.hash||'').slice(1) || 'zatwierdz', filtr = '';
 if(!ZAKL.some(z=>z[0]===akt)) akt = 'zatwierdz';
@@ -76,7 +90,7 @@ async function laduj(){
 function rysuj(){
   $h('hkZakl').innerHTML = ZAKL.map(([id,nazwa,k])=>{ const n=k?(D[k]||[]).length:-1;
     return '<button data-z="'+id+'" class="'+(id===akt?'on ':'')+(id==='zatwierdz'?'zatw':'')+'">'+esc(nazwa)+(n>=0?'<span class="n'+(n?'':' zero')+'">'+n+'</span>':'')+'</button>'; }).join(' ');
-  ({zatwierdz:rysujZatw, pytania:rysujPyt, maile:rysujMaile, dziennik:rysujDziennik, ustalenia:rysujUstalenia})[akt]();
+  ({zatwierdz:rysujZatw, pytania:rysujPyt, maile:rysujMaile, dziennik:rysujDziennik, ustalenia:rysujUstalenia, raporty:rysujRaporty, dorobienia:rysujDorobienia, whatsapp:rysujWa})[akt]();
 }
 $h('hkZakl').addEventListener('click', e=>{ const b=e.target.closest('button[data-z]'); if(!b) return; akt=b.dataset.z; history.replaceState(null,'','#'+akt); rysuj(); });
 window.addEventListener('hashchange', ()=>{ const h=location.hash.slice(1); if(ZAKL.some(z=>z[0]===h)){ akt=h; rysuj(); } });
@@ -137,6 +151,79 @@ async function rysujUstalenia(){
   $h('hkTresc').innerHTML = h;
 }
 
+// ── raporty z montaży (WhatsApp) ──
+function wiadHtml(w){
+  const t = w.transkrypcja ? '🎤 '+w.transkrypcja : (w.tekst||'');
+  const pl = w.plik ? (w.typ==='image' ? '<div class="hk-zdj"><a href="'+WA_URL(w.id)+'" target="_blank"><img loading="lazy" src="'+WA_URL(w.id)+'"></a></div>'
+    : w.typ==='audio' ? '<audio controls preload="none" src="'+WA_URL(w.id)+'" style="max-width:100%"></audio>' : '<a href="'+WA_URL(w.id)+'" target="_blank">📎 '+esc(w.typ)+'</a>') : '';
+  return '<div class="hk-dym '+w.kierunek+'">'+esc(t)+pl+'<div class="m">'+esc(w.g||w.kiedy||'')+(w.kto?' · '+esc(w.kto):'')+(w.stan&&w.kierunek==='out'?' · '+esc(w.stan):'')+(w.blad?' · ⚠ '+esc(w.blad):'')+'</div></div>';
+}
+async function rysujRaporty(){
+  const q = new URLSearchParams({akcja:'raporty'}); if(RF.dzien) q.set('dzien',RF.dzien); if(RF.niesprawdzone) q.set('niesprawdzone',1);
+  $h('hkTresc').innerHTML = '<div class="hk-muted">Ładowanie…</div>';
+  let r; try{ r = await apiGet(API+'?'+q); }catch(e){ $h('hkTresc').textContent = blad(e); return; }
+  let h = '<div class="hk-muted">Raporty monterów z WhatsApp (tekst, głosówki zamienione na tekst, zdjęcia), uporządkowane przez AI. Oryginalne wiadomości – pod „Wiadomości montera”.</div><div class="hk-fil">'
+    + '<input class="input" type="date" data-rf="dzien" value="'+esc(RF.dzien)+'"><label><input type="checkbox" data-rf="niesprawdzone"'+(RF.niesprawdzone?' checked':'')+'> tylko niesprawdzone</label></div>';
+  if(!r.raporty.length) h += '<div class="hk-el">Brak raportów'+(RF.dzien||RF.niesprawdzone?' dla tych filtrów':'')+'. Pojawią się, gdy monterzy zaczną pisać na WhatsApp +48 531 895 944.</div>';
+  for(const x of r.raporty){
+    h += '<div class="hk-el hk-rap'+(x.sprawdzono?' spr':'')+'" data-rap="'+x.id+'"><div class="gl"><b>'+esc(x.dzien.slice(8,10)+'.'+x.dzien.slice(5,7))+'</b><b>'+esc(x.klient||'⚠ zlecenie nieustalone')+'</b>'+(x.order_id&&!+x.zlecenie_pewne?' <span class="hk-pilne">(niepewne)</span>':'')
+      + '<span>'+esc(x.autor)+'</span>'+(x.postep!=null?'<span class="post">'+x.postep+'%</span>':'')+(x.jezyk!=='pl'?'<span class="hk-muted">('+esc(x.jezyk)+')</span>':'')+'</div>'
+      + '<div style="margin:4px 0">'+esc(x.podsumowanie)+'</div><div class="pola">'
+      + (x.zrobione?'<div><b>Zrobione:</b> '+esc(x.zrobione)+'</div>':'')+(x.problemy?'<div><b>Problemy:</b> '+esc(x.problemy)+'</div>':'')
+      + (x.materialy?'<div><b>Brakuje:</b> '+esc(x.materialy)+'</div>':'')+(x.pytanie?'<div><b>Dopytano:</b> '+esc(x.pytanie)+'</div>':'')+'</div>'
+      + (x.do_dorobienia.length?'<div><b>Do dorobienia:</b><ul>'+x.do_dorobienia.map(d=>'<li>'+(+d.pilne?'<span class="hk-pilne">PILNE</span> ':'')+esc(d.co)+(d.ilosc?' – '+esc(d.ilosc):'')+(d.opis?' <span class="hk-muted">'+esc(d.opis)+'</span>':'')+' <span class="hk-muted">['+esc(d.stan)+']</span></li>').join('')+'</ul></div>':'')
+      + '<details><summary>Wiadomości montera ('+x.wiadomosci.length+')</summary><div class="hk-rozm">'+x.wiadomosci.map(wiadHtml).join('')+'</div></details>'
+      + '<div class="przyc">'+(x.sprawdzono?'<span class="hk-muted">✔ sprawdził '+esc(x.sprawdzil)+'</span>':'<button class="btn" data-spr="'+x.id+'">✔ Sprawdzone</button>')
+      + '<button class="btn bt2" data-rzl="'+x.id+'">Zmień zlecenie</button><button class="btn bt2" data-rozm="'+esc(x.telefon)+'">Rozmowa z monterem</button></div></div>';
+  }
+  $h('hkTresc').innerHTML = h;
+}
+$h('hkTresc').addEventListener('change', async e=>{ const c = e.target.closest('[data-waprz]'); if(!c) return; const tr=c.closest('tr');
+  try{ await apiPost(API,{akcja:'wa_numer_zapisz', telefon:tr.dataset.wan, user_id:Number(tr.dataset.uid)||0, jezyk:tr.dataset.jez, przypominaj:c.checked?1:0, aktywny:+tr.dataset.akt}); tr.dataset.prz = c.checked?1:0; }catch(err){ $h('err').textContent = blad(err); } });
+$h('hkTresc').addEventListener('change', e=>{ const f = e.target.closest('[data-rf]'); if(!f) return; RF[f.dataset.rf] = f.type==='checkbox' ? (f.checked?'1':'') : f.value; rysujRaporty(); });
+
+// ── do dorobienia ──
+async function rysujDorobienia(){
+  $h('hkTresc').innerHTML = '<div class="hk-muted">Ładowanie…</div>';
+  let r; try{ r = await apiGet(API+'?akcja=do_dorobienia'+(DDw?'&wszystkie=1':'')); }catch(e){ $h('hkTresc').textContent = blad(e); return; }
+  let h = '<div class="hk-muted">Rzeczy do dorobienia lub poprawienia zgłoszone przez monterów. „Do Poprawek zlecenia” dodaje pozycję w module Poprawek (status zlecenia zmieni się na PILNE-POPRAWKI i pójdzie powiadomienie – jak przy ręcznym dodaniu).</div>'
+    + '<div class="hk-fil"><label><input type="checkbox" id="hkDDw"'+(DDw?' checked':'')+'> pokaż też załatwione</label></div>';
+  if(!r.pozycje.length) h += '<div class="hk-el">✔ Nic do dorobienia.</div>';
+  else h += '<table class="hk-tab"><tr><th>Co</th><th>Zlecenie</th><th>Zgłosił</th><th>Stan</th><th></th></tr>' + r.pozycje.map(d=>'<tr data-dd="'+d.id+'"><td>'+(+d.pilne?'<span class="hk-pilne">PILNE</span> ':'')+'<b>'+esc(d.co)+'</b>'+(d.ilosc?' – '+esc(d.ilosc):'')+(d.opis?'<div class="hk-muted">'+esc(d.opis)+'</div>':'')+'</td>'
+    + '<td>'+esc(d.klient||'⚠ brak')+'</td><td>'+esc(d.autor||'')+'<div class="hk-muted">'+esc(d.kiedy)+'</div></td><td>'+esc(d.stan_nazwa)+'</td><td style="white-space:nowrap">'
+    + (d.stan==='nowe'?(d.order_id?'<button class="btn" data-ddpop="'+d.id+'">Do Poprawek zlecenia</button> ':'')+'<button class="btn bt2" data-ddst="zrobione">Zrobione</button> <button class="btn bt2" data-ddst="odrzucone">Odrzuć</button>':'<button class="btn bt2" data-ddst="nowe">Przywróć</button>')+'</td></tr>').join('') + '</table>';
+  $h('hkTresc').innerHTML = h;
+  $h('hkDDw').onchange = e=>{ DDw = e.target.checked; rysujDorobienia(); };
+  window._DD = r.pozycje;
+}
+
+// ── WhatsApp – numery i rozmowy ──
+async function rysujWa(){
+  $h('hkTresc').innerHTML = '<div class="hk-muted">Ładowanie…</div>';
+  let r; try{ r = await apiGet(API+'?akcja=wa_numery'); }catch(e){ $h('hkTresc').textContent = blad(e); return; }
+  const prac = '<option value="">— wybierz pracownika —</option>'+r.pracownicy.map(p=>'<option value="'+p.id+'">'+esc(p.full_name)+'</option>').join('');
+  const jez = Object.entries(r.jezyki).map(([k,v])=>'<option value="'+k+'">'+esc(v)+'</option>').join('');
+  let h = '<div class="hk-muted">Numery monterów, które mogą pisać raporty na firmowy WhatsApp <b>+48 531 895 944</b>. Wiadomości z numerów spoza listy nie są przetwarzane (widać je niżej – można je dopisać). Język ustawia się sam po pierwszej wiadomości.</div>'
+    + (r.skonfigurowany?'':'<div class="hk-el">⚠ WhatsApp nie jest jeszcze skonfigurowany (brak tokenu).</div>')
+    + '<div class="hk-el"><b>Dodaj numer</b><div class="hk-fil"><input class="input" id="waTel" placeholder="Telefon, np. 600 100 200 lub +380…"><select class="input" id="waPrac">'+prac+'</select><select class="input" id="waJez">'+jez+'</select><button class="btn" data-wadodaj="1">Zapisz</button></div></div>';
+  h += '<table class="hk-tab"><tr><th>Pracownik</th><th>Telefon</th><th>Język</th><th>Ostatnio pisał</th><th>Przypomnienie 18:00</th><th></th></tr>' + (r.numery.length ? r.numery.map(n=>'<tr data-wan="'+esc(n.telefon)+'" data-uid="'+(n.user_id||'')+'" data-jez="'+esc(n.jezyk)+'" data-prz="'+n.przypominaj+'" data-akt="'+n.aktywny+'" style="'+(+n.aktywny?'':'opacity:.5')+'"><td>'+esc(n.full_name||n.nazwa||'?')+'</td><td>'+esc(n.telefon_ladnie)+'</td><td>'+esc(r.jezyki[n.jezyk]||n.jezyk)+'</td><td>'+esc(n.ostatnio||'—')+'</td>'
+    + '<td><input type="checkbox" data-waprz="1"'+(+n.przypominaj?' checked':'')+'></td><td style="white-space:nowrap"><button class="btn bt2" data-rozm="'+esc(n.telefon)+'">Rozmowa</button> <button class="btn bt2" data-waakt="1">'+(+n.aktywny?'Wyłącz':'Włącz')+'</button></td></tr>').join('') : '<tr><td colspan="6" class="hk-muted">Brak numerów – dodaj pierwszy powyżej.</td></tr>') + '</table>';
+  if(r.obce.length) h += '<h4 style="margin:16px 0 4px">Napisali spoza listy (ostatnie 30 dni)</h4>' + r.obce.map(o=>'<div class="hk-el"><b>'+esc(o.telefon_ladnie)+'</b> '+esc(o.nazwa_wa||'')+' · '+o.ile+' wiad. · '+esc(o.ostatnio)+'<div class="hk-muted">„'+esc((o.ostatnia||'').slice(0,160))+'”</div>'
+    + '<div class="hk-fil"><select class="input" data-obcy="'+esc(o.telefon)+'">'+prac+'</select><button class="btn" data-obcydodaj="'+esc(o.telefon)+'">Dodaj jako pracownika</button></div></div>').join('');
+  h += '<div id="waRozm"></div>';
+  $h('hkTresc').innerHTML = h;
+  if(WAtel) pokazRozmowe(WAtel);
+}
+async function pokazRozmowe(tel){
+  WAtel = tel; if(akt!=='whatsapp'){ akt='whatsapp'; history.replaceState(null,'','#whatsapp'); return rysuj(); }
+  const box = $h('waRozm'); if(!box) return; box.innerHTML = '<div class="hk-muted">Ładowanie rozmowy…</div>';
+  const r = await apiGet(API+'?akcja=wa_rozmowa&telefon='+encodeURIComponent(tel));
+  box.innerHTML = '<h4 style="margin:16px 0 4px">Rozmowa z '+esc(tel)+'</h4><div class="hk-rozm">'+(r.wiadomosci.map(wiadHtml).join('')||'<div class="hk-muted">Brak wiadomości.</div>')+'</div>'
+    + (r.okno ? '<div class="hk-el"><textarea class="input" id="waTxt" placeholder="Napisz do montera (wyśle się z firmowego WhatsApp, podpisane w dzienniku Twoim imieniem)"></textarea><div class="przyc"><button class="btn" data-wanapisz="'+esc(tel)+'">Wyślij</button></div></div>'
+      : '<div class="hk-muted">Monter nie pisał od ponad doby – WhatsApp pozwala wtedy wysłać tylko przypomnienie (szablon). Napisać można, gdy on się odezwie.</div>');
+  box.scrollIntoView({behavior:'smooth'}); const rz = box.querySelector('.hk-rozm'); rz.scrollTop = rz.scrollHeight;
+}
+
 // ── pytania od AI ──
 function rysujPyt(){
   const L = D.pytania||[];
@@ -177,6 +264,17 @@ $h('hkTresc').addEventListener('click', async e=>{
   const b = e.target.closest('button'); if(!b) return;
   const el = b.closest('.hk-el'); $h('err').textContent='';
   try{
+    if(b.dataset.spr){ await apiPost(API,{akcja:'raport_sprawdzony', id:Number(b.dataset.spr)}); return rysujRaporty(); }
+    if(b.dataset.rzl){ const n = prompt('Numer zlecenia, którego dotyczy raport (puste = brak):'); if(n===null) return; await apiPost(API,{akcja:'raport_zlecenie', id:Number(b.dataset.rzl), zamowienie_id:Number(n)||0}); return rysujRaporty(); }
+    if(b.dataset.rozm){ return pokazRozmowe(b.dataset.rozm); }
+    if(b.dataset.ddst){ const id = Number(b.closest('tr').dataset.dd); await apiPost(API,{akcja:'dorobienie_zmien', id, stan:b.dataset.ddst}); return rysujDorobienia(); }
+    if(b.dataset.ddpop){ const d = (window._DD||[]).find(x=>x.id==b.dataset.ddpop); if(!d||!confirm('Dodać „'+d.co+'” do Poprawek zlecenia '+d.klient+'?\nStatus zlecenia zmieni się na PILNE-POPRAWKI.')) return; b.disabled=true;
+      const r = await apiPost('order_corrections.php',{action:'add', order_id:Number(d.order_id), name:d.co+(d.ilosc?' – '+d.ilosc:''), description:[d.opis, 'Zgłosił: '+(d.autor||'monter')+' (WhatsApp, '+d.kiedy+')'].filter(Boolean).join('\n')});
+      await apiPost(API,{akcja:'dorobienie_zmien', id:Number(d.id), stan:'przeniesione', correction_id:Number(r.id)||0}); return rysujDorobienia(); }
+    if(b.dataset.wadodaj){ const tel=$h('waTel').value.trim(); if(!tel) return alert('Wpisz numer telefonu.'); await apiPost(API,{akcja:'wa_numer_zapisz', telefon:tel, user_id:Number($h('waPrac').value)||0, nazwa:'', jezyk:$h('waJez').value}); return rysujWa(); }
+    if(b.dataset.obcydodaj){ const sel = document.querySelector('select[data-obcy="'+b.dataset.obcydodaj+'"]'); if(!sel.value) return alert('Wybierz pracownika.'); await apiPost(API,{akcja:'wa_numer_zapisz', telefon:b.dataset.obcydodaj, user_id:Number(sel.value), jezyk:'pl'}); return rysujWa(); }
+    if(b.dataset.waakt){ const tr=b.closest('tr'); await apiPost(API,{akcja:'wa_numer_zapisz', telefon:tr.dataset.wan, user_id:Number(tr.dataset.uid)||0, jezyk:tr.dataset.jez, przypominaj:+tr.dataset.prz, aktywny:+tr.dataset.akt?0:1}); return rysujWa(); }
+    if(b.dataset.wanapisz){ const t=$h('waTxt').value.trim(); if(!t) return; b.disabled=true; await apiPost(API,{akcja:'wa_napisz', telefon:b.dataset.wanapisz, tekst:t}); return pokazRozmowe(b.dataset.wanapisz); }
     if(b.dataset.cof){ if(!confirm('Cofnąć tę zmianę?')) return; b.disabled=true; const r = await apiPost(API,{akcja:'dziennik_cofnij', id:Number(b.dataset.cof)}); if(r.pominiete&&r.pominiete.length) alert('Pominięto (zmienione później): '+r.pominiete.length); return rysujDziennik(); }
     if(b.dataset.ustdodaj){ const t=$h('hkNoweUst').value.trim(); if(!t) return alert('Wpisz ustalenie.'); b.disabled=true; await apiPost(API,{akcja:'ustalenie_dodaj', tresc:t, zamowienie_id:Number($h('hkUstZam').value)||0}); return rysujUstalenia(); }
     if(b.dataset.ustnie){ if(!confirm('Oznaczyć jako nieaktualne?')) return; await apiPost(API,{akcja:'ustalenie_nieaktualne', id:Number(b.dataset.ustnie)}); return rysujUstalenia(); }

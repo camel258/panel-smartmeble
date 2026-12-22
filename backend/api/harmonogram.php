@@ -2,9 +2,10 @@
 // Harmonogram AI – API zakładki (tylko Kamil i Daniel; sprawdzane przy każdym żądaniu). Logika: backend/lib/harmonogram.php.
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../lib/harmonogram.php';
+require_once __DIR__ . '/../lib/whatsapp.php';
 
 $pdo = db();
-harm_schemat($pdo);
+harm_schemat($pdo); wa_schemat($pdo);
 $me = harm_wymagaj($pdo);
 $post = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST';
 $body = $post ? (json_decode((string)file_get_contents('php://input'), true) ?: []) : [];
@@ -25,7 +26,9 @@ function harm_liczniki(PDO $pdo): array {
     'dostawy_7dni' => $c("SELECT COUNT(*) FROM harm_dostawy WHERE termin_dostawy BETWEEN CURDATE() AND CURDATE() + INTERVAL 7 DAY AND status NOT IN ('dostarczone','anulowane')"),
     'montaze_7dni' => $c("SELECT COUNT(*) FROM orders WHERE COALESCE(is_deleted,0)=0 AND COALESCE(is_finished,0)=0 AND COALESCE(install_date_new, install_date) BETWEEN CURDATE() AND CURDATE() + INTERVAL 7 DAY"),
     'etapy_dzis' => $c("SELECT COUNT(*) FROM harm_etapy WHERE CURDATE() BETWEEN COALESCE(plan_od,plan_do) AND COALESCE(plan_do,plan_od) AND status<>'zrobiony'"),
-    'koszt_api' => harm_koszty($pdo)];
+    'koszt_api' => harm_koszty($pdo),
+    'raporty_dzis' => $c("SELECT COUNT(*) FROM harm_raporty WHERE dzien=CURDATE()"),
+    'do_dorobienia' => $c("SELECT COUNT(*) FROM harm_do_dorobienia WHERE stan='nowe'")];
 }
 function harm_pracuje(PDO $pdo): ?array {
   $p = json_decode((string)harm_stan($pdo, 'pracuje', ''), true);
@@ -123,6 +126,20 @@ try {
   if ($akcja === 'dziennik') json_ok(['ok' => true, 'zmiany' => harm_zmiany_lista($pdo, ['kto' => $_GET['kto'] ?? null, 'zlecenie' => $_GET['zlecenie'] ?? null, 'dzien' => $_GET['dzien'] ?? null, 'zrodlo' => $_GET['zrodlo'] ?? null, 'limit' => 300]),
     'osoby' => array_map(fn($i) => ['id' => $i, 'imie' => (harm_uzytkownik($pdo, $i)['full_name'] ?? '#' . $i)], harm_dozwoleni()), 'zrodla' => HARM_ZRODLA]);
   if ($akcja === 'ustalenia') json_ok(['ok' => true, 'ustalenia' => harm_ustalenia_lista($pdo, !empty($_GET['wszystkie']), 300)]);
+  // ── WhatsApp od monterów ──
+  if ($akcja === 'raporty') json_ok(['ok' => true, 'raporty' => wa_raporty($pdo, ['dzien' => $_GET['dzien'] ?? null, 'zlecenie' => $_GET['zlecenie'] ?? null, 'niesprawdzone' => !empty($_GET['niesprawdzone']), 'od' => $_GET['od'] ?? null, 'limit' => 150])]);
+  if ($akcja === 'do_dorobienia') json_ok(['ok' => true, 'pozycje' => wa_do_dorobienia($pdo, ['wszystkie' => !empty($_GET['wszystkie']), 'zlecenie' => $_GET['zlecenie'] ?? null]), 'stany' => WA_DOROBIENIE_STAN]);
+  if ($akcja === 'wa_numery') json_ok(['ok' => true] + wa_numery($pdo) + ['jezyki' => WA_JEZYKI, 'skonfigurowany' => envv('WHATSAPP_TOKEN', '') !== '',
+    'pracownicy' => $pdo->query("SELECT id, full_name FROM users WHERE is_active=1 ORDER BY full_name")->fetchAll(PDO::FETCH_ASSOC)]);
+  if ($akcja === 'wa_rozmowa') json_ok(['ok' => true, 'wiadomosci' => wa_rozmowa($pdo, (string)($_GET['telefon'] ?? '')), 'okno' => wa_okno_otwarte($pdo, wa_tel((string)($_GET['telefon'] ?? '')))]);
+  if ($akcja === 'wa_plik') {   // zdjęcie / nagranie z WhatsApp (pliki prywatne, poza stroną)
+    $st = $pdo->prepare('SELECT plik, mime FROM wa_wiadomosci WHERE id=?'); $st->execute([(int)($_GET['id'] ?? 0)]); $f = $st->fetch(PDO::FETCH_ASSOC);
+    $sc = $f && $f['plik'] ? realpath(wa_katalog() . '/' . $f['plik']) : false;
+    if (!$sc || !str_starts_with($sc, realpath(wa_katalog()) . '/')) json_err('not_found', 404);
+    header_remove('Content-Type'); header('Content-Type: ' . (preg_match('#^[\w.+-]+/[\w.+-]+$#', strtok((string)$f['mime'], ';')) ? strtok((string)$f['mime'], ';') : 'application/octet-stream'));
+    header('Content-Length: ' . filesize($sc)); header('Cache-Control: private, max-age=86400'); header('Content-Disposition: inline; filename="' . basename($sc) . '"');
+    readfile($sc); exit;
+  }
   if ($akcja === 'zamowienia_szukaj') {
     $q = trim((string)($_GET['q'] ?? '')); if (mb_strlen($q) < 2) json_ok(['ok' => true, 'zamowienia' => []]);
     $r = mcp_t_zamowienia($pdo, ['szukaj' => $q, 'limit' => 12, 'tylko_aktywne' => empty($_GET['wszystkie'])]);
@@ -232,6 +249,17 @@ try {
     }
     json_ok(['ok' => true]);
   }
+  if ($akcja === 'raport_sprawdzony') { $pdo->prepare('UPDATE harm_raporty SET sprawdzil=?, sprawdzono=NOW() WHERE id=?')->execute([$me['full_name'], (int)($body['id'] ?? 0)]); json_ok(['ok' => true]); }
+  if ($akcja === 'raport_zlecenie') {   // poprawka zlecenia raportu (gdy AI źle dopasowało)
+    $rid = (int)($body['id'] ?? 0); $oid = (int)($body['zamowienie_id'] ?? 0) ?: null; if ($oid) mcp_zamowienie($pdo, $oid);
+    $pdo->prepare('UPDATE harm_raporty SET order_id=?, zlecenie_pewne=1, zmieniono=NOW() WHERE id=?')->execute([$oid, $rid]);
+    $pdo->prepare("UPDATE harm_do_dorobienia SET order_id=? WHERE raport_id=? AND stan='nowe'")->execute([$oid, $rid]);
+    harm_zmiana_zapisz($pdo, $me, 'panel', 'raport', 'Raport z WhatsApp przypisany do: ' . ($oid ? harm_klient($pdo, $oid) : 'brak zlecenia'), [], null, null, $oid ? [$oid] : []);
+    json_ok(['ok' => true]);
+  }
+  if ($akcja === 'dorobienie_zmien') json_ok(wa_dorobienie_zmien($pdo, $me, (int)($body['id'] ?? 0), array_intersect_key($body, array_flip(['stan', 'zamowienie_id', 'co', 'opis', 'ilosc', 'pilne', 'correction_id'])), 'panel'));
+  if ($akcja === 'wa_numer_zapisz') { wa_numer_zapisz($pdo, $me, $body); json_ok(['ok' => true]); }
+  if ($akcja === 'wa_napisz') json_ok(wa_napisz($pdo, $me, (string)($body['telefon'] ?? ''), (string)($body['tekst'] ?? ''), 'panel'));
   if ($akcja === 'dziennik_cofnij') json_ok(harm_zmiana_cofnij($pdo, $me, (int)($body['id'] ?? 0), 'panel') + ['ok' => true]);
   if ($akcja === 'ustalenie_dodaj') json_ok(['ok' => true, 'id' => harm_ustalenie_dodaj($pdo, $me, (string)($body['tresc'] ?? ''), (int)($body['zamowienie_id'] ?? 0) ?: null, 'panel')]);
   if ($akcja === 'ustalenie_nieaktualne') { harm_ustalenie_nieaktualne($pdo, $me, (int)($body['id'] ?? 0)); json_ok(['ok' => true]); }
@@ -246,7 +274,7 @@ try {
     json_ok(['ok' => true]);
   }
   json_err('bad_request', 400, ['details' => 'Nieznana akcja.']);
-} catch (HarmBlad | McpBlad $e) {
+} catch (HarmBlad | McpBlad | WaBlad $e) {
   if ($pdo->inTransaction()) $pdo->rollBack();
   json_err('bad_request', 422, ['details' => $e->getMessage()]);
 } catch (Throwable $e) {

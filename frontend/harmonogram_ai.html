@@ -216,7 +216,9 @@ function liczniki(l){
     const kafel = '<div class="'+((k==='pytania'||k==='do_przypisania')&&l[k]?'alarm':'')+(LINKI[k]?' link':'')+'"><b>'+Number(l[k]||0)+'</b>'+esc(S.nazwyLicz[k]||k)+'</div>';
     return LINKI[k] ? '<a href="harmonogram_ai_karty.html#'+LINKI[k]+'" title="Otwórz listę">'+kafel+'</a>' : kafel;
   }).join('') + '<a href="harmonogram_ai_karty.html#dziennik" title="Kto, kiedy i co zmienił"><div class="link"><b>📋</b>Dziennik zmian</div></a>'
-    + '<a href="harmonogram_ai_karty.html#ustalenia" title="Wspólne ustalenia Kamila i Daniela"><div class="link"><b>📌</b>Ustalenia</div></a>';
+    + '<a href="harmonogram_ai_karty.html#ustalenia" title="Wspólne ustalenia Kamila i Daniela"><div class="link"><b>📌</b>Ustalenia</div></a>'
+    + '<a href="harmonogram_ai_karty.html#raporty" title="Raporty monterów z WhatsApp"><div class="link"><b>'+(l.raporty_dzis??0)+'</b>Raporty z montaży (dziś)</div></a>'
+    + '<a href="harmonogram_ai_karty.html#dorobienia" title="Do dorobienia / poprawienia w stolarni"><div class="link"><b>'+(l.do_dorobienia??0)+'</b>Do dorobienia</div></a>';
 }
 // ── widoki z konfiguracji ──
 function zakladki(){
