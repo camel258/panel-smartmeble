@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plan przebiegu zlecenia</title>
+<meta name="claude:search" content="Plan systemu prowadzenia zlecenia w stolarni: od umowy przez rozpiskę, zamówienia materiałów, dostawy, cięcie CNC, oklejanie i skręcanie po montaż u klienta. Oś czasu liczona wstecz od dnia montażu, makiety tablicy nadchodzących zleceń i sekcji na karcie zamówienia, role osób i etapy wdrożenia. Coś jak plan wdrożenia systemu produkcyjnego (MRP) dla małej firmy meblowej.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#10141a);--ink:light-dark(#15191e,#e8ecf1);--mute:light-dark(#5b6470,#9aa4b0);
+--deep:light-dark(#173a5e,#0d2236);--deepink:#f2f6fa;--line:light-dark(#dfe3e8,#2a323c);--soft:light-dark(#f2f5f8,#171d25);
+--acc:#e5542b;--ok:#2f9e5b;--due:#e0a21b;--late:#d6402b;--todo:light-dark(#c9cfd6,#3b4552);
+--wood:light-dark(#d9b98c,#9c7a4f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,sans-serif;line-height:1.08;margin:0 0 .5em}
+h1{font-size:clamp(32px,5vw,50px)}h2{font-size:clamp(24px,3.2vw,34px)}h3{font-size:19px}
+p{margin:0 0 .8em;max-width:70ch}
+.band{padding-block:clamp(28px,4vw,60px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.in{max-width:1240px;margin:0 auto}
+.top{background:var(--deep);color:var(--deepink)}
+.top p{color:#c9d6e3}
+.lead{font-size:18px;max-width:62ch}
+.nav{display:flex;gap:6px 18px;overflow-x:auto;padding:12px max(5vw,16px);border-bottom:1px solid var(--line);font-size:15px;white-space:nowrap}
+.nav a{color:var(--ink);text-decoration:none;flex:none;padding:6px 0}.nav a:hover{color:var(--acc)}
+.soft{background:var(--soft)}
+.scroll{overflow-x:auto}
+small,.note{font-size:13px;color:var(--mute)}
+/* oś czasu */
+.tl{position:relative;margin-top:28px;min-width:760px;padding-bottom:8px}
+.axis{position:relative;height:34px;border-top:3px solid #7fa3c7;margin-top:6px}
+.tick{position:absolute;top:-9px;transform:translateX(-50%);text-align:center;font-size:13px;color:#c9d6e3}
+.tick b{display:block;width:3px;height:15px;background:#7fa3c7;margin:0 auto 4px}
+.tick.m b{background:var(--acc);height:20px;width:5px}.tick.m{color:#fff;font-weight:600}
+.lane{position:relative;height:40px;margin:6px 0}
+.blk{position:absolute;top:0;height:40px;border-radius:6px;padding:4px 9px;font-size:13px;line-height:1.2;color:#10161d;overflow:hidden;white-space:nowrap}
+.blk span{display:block;font-size:12px;opacity:.8}
+.gate{position:absolute;top:-2px;bottom:-2px;border-left:2px dashed var(--acc)}
+.gl{position:absolute;top:-24px;transform:translateX(-50%);font-size:12px;background:var(--acc);color:#fff;padding:1px 7px;border-radius:9px;white-space:nowrap}
+/* kroki */
+.steps{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px;margin-top:18px}
+.step{border:1px solid var(--line);border-radius:10px;padding:14px 16px;background:var(--bg)}
+.step h3{display:flex;gap:10px;align-items:baseline;margin-bottom:6px}
+.step .n{font:700 15px "Inter Tight",sans-serif;color:var(--bg);background:var(--ink);border-radius:50%;width:26px;height:26px;display:inline-grid;place-items:center;flex:none}
+.step dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:3px 10px;font-size:14.5px}
+.step dt{color:var(--mute)}.step dd{margin:0}
+.when{display:inline-block;font:600 13px Inter;background:var(--acc);color:#fff;border-radius:9px;padding:1px 8px;margin-left:auto;flex:none}
+/* tablica */
+.board{width:100%;border-collapse:collapse;font-size:14.5px;background:var(--bg);border:1px solid var(--line);border-radius:10px;overflow:hidden}
+.board th,.board td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}
+.board th{font-weight:600;font-size:13px;color:var(--mute);background:var(--soft)}
+.dots{display:flex;gap:5px}
+.d{width:15px;height:15px;border-radius:50%;background:var(--todo);flex:none}
+.d.ok{background:var(--ok)}.d.due{background:var(--due)}.d.late{background:var(--late)}
+.tag{font-size:13px;font-weight:600;border-radius:8px;padding:2px 8px;white-space:nowrap}
+.tag.late{background:#fde4df;color:#9b2414}.tag.due{background:#fbefd2;color:#7a5400}.tag.ok{background:#dcf2e4;color:#1d6b3b}
+.legend{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;margin:10px 0 4px}.legend i{display:inline-block;vertical-align:-2px;margin-right:6px}
+/* role */
+.roles{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.role{background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.role h3{font-size:17px;margin-bottom:2px}.role .who{color:var(--mute);font-size:14px;margin-bottom:8px}
+.role ul{margin:0;padding-left:18px;font-size:14.5px}
+/* karta */
+.card{border:1px solid var(--line);border-radius:12px;background:var(--bg);max-width:980px}
+.card .hd{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}
+.card .bd{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:0}
+.card .bx{padding:12px 16px;border-bottom:1px solid var(--line)}
+.card .bx h4{margin:0 0 6px;font:600 15px Inter}
+.rowl{display:flex;justify-content:space-between;gap:10px;font-size:14.5px;padding:3px 0;border-bottom:1px dashed var(--line)}
+.rowl:last-child{border-bottom:0}
+.pipe{display:flex;flex-wrap:wrap;gap:4px}
+.pipe div{font-size:12.5px;padding:4px 8px;border-radius:6px;background:var(--todo);color:var(--ink)}
+.pipe .ok{background:var(--ok);color:#fff}.pipe .due{background:var(--due);color:#1a1200}.pipe .late{background:var(--late);color:#fff}
+/* etapy */
+.plan{display:grid;gap:10px;margin-top:14px}
+.ph{display:grid;grid-template-columns:70px minmax(0,1fr);gap:14px;border-top:1px solid var(--line);padding-top:12px}
+.ph b.id{font:700 26px "Inter Tight",sans-serif;color:var(--acc)}
+.ph p{margin:.2em 0}
+table.t{border-collapse:collapse;width:100%;font-size:14.5px}
+table.t th,table.t td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+table.t th{font-size:13px;color:var(--mute);font-weight:600}
+.qs{counter-reset:q;padding:0;list-style:none}
+.qs li{counter-increment:q;padding:10px 0 10px 40px;position:relative;border-bottom:1px solid var(--line);max-width:80ch}
+.qs li::before{content:counter(q);position:absolute;left:0;top:9px;width:28px;height:28px;border-radius:50%;background:var(--acc);color:#fff;font-weight:700;display:grid;place-items:center;font-size:14px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:24px}
+.big{font:700 clamp(30px,4vw,44px)/1 "Inter Tight",sans-serif;color:var(--acc)}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:8em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7.5em;margin-inline-start:-8em;white-space:normal;color:var(--mute)}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<header class="band top">
+<div class="in">
+<h1>Każde zlecenie idzie tą samą drogą – i widać, gdzie stoi</h1>
+<p class="lead">Plan dla SMART MEBLE (Etap C Harmonogramu AI), 22.12.2026. Każde zlecenie przechodzi te same 9 kroków. Terminy liczymy wstecz od dnia montażu, każda osoba widzi tylko swoje zadania, a AI pilnuje, żeby nic nie utknęło. <b>Do decyzji Kamila:</b> akceptacja planu i odpowiedzi na 6 pytań na końcu. Do tego czasu nic nie budujemy.</p>
+<div class="scroll">
+<div class="tl" id="tl"></div>
+</div>
+<p class="note" style="color:#9fb4c8">Oś „idealnego świata”: rozpisane M-21, płyty na miejscu M-14, gotowe do skręcania M-7, gdzie M to dzień montażu. Cięcie do M-10 i oklejanie do M-7 to moja propozycja podziału tego tygodnia.</p>
+</div>
+</header>
+
+<nav class="nav scroll">
+<a href="#zasady">Zasady</a><a href="#kroki">9 kroków</a><a href="#umowa">AI czyta umowę</a><a href="#materialy">Lista materiałów</a><a href="#tablica">Tablica zleceń</a><a href="#karta">Karta zamówienia</a><a href="#kto">Kto co widzi</a><a href="#ai">Nadzór AI</a><a href="#etapy">Kolejność budowy</a><a href="#pytania">Pytania</a>
+</nav>
+
+<section class="band" id="zasady">
+<div class="in two">
+<div>
+<h2>Mniej danych dla ludzi, więcej pracy dla AI</h2>
+<p>Informacji będzie przybywać: maile od dostawców, raporty monterów, zdjęcia, głosówki. Nikt nie ma ich czytać w całości. Wszystko, co przychodzi, służy tylko do przestawienia kropki przy zleceniu z szarej na zieloną, a człowiek dostaje informację wtedy, gdy ma coś zrobić.</p>
+</div>
+<div>
+<table class="t">
+<tr><th>Zasada</th><th>W praktyce</th></tr>
+<tr><td>Jedna droga dla wszystkich zleceń</td><td>9 kroków, zawsze te same, z jednym odpowiedzialnym za każdy krok</td></tr>
+<tr><td>Termin wynika z daty montażu</td><td>Zmiana daty montażu w grafiku sama przesuwa wszystkie terminy</td></tr>
+<tr><td>Każdy widzi swoje</td><td>„Moje na dziś”: kilka pozycji, nie cały panel</td></tr>
+<tr><td>Kliknięcie albo jedno zdanie</td><td>Krok zalicza przycisk, WhatsApp („pocięte Nowak”) albo mail od dostawcy rozpoznany przez AI</td></tr>
+<tr><td>Budujemy na tym, co już jest</td><td>Lista kontrolna zlecenia (12 pozycji, ok. 450 odhaczeń) dostaje terminy i osoby, nie powstaje druga, równoległa lista</td></tr>
+<tr><td>Status zlecenia zmienia człowiek</td><td>Zmiana statusu wysyła maile do klienta, więc AI tylko podpowiada nowy status</td></tr>
+</table>
+</div>
+</div>
+</section>
+
+<section class="band soft" id="kroki">
+<div class="in">
+<h2>9 kroków zlecenia: kto, kiedy i co znaczy „zrobione”</h2>
+<p>Terminy to cele, a nie sztywne reguły. Różne rodzaje montażu (np. kuchnia, szafa, zabudowa) dostaną własne normy, a AI z czasem zaproponuje ich poprawki na podstawie faktycznych dat.</p>
+<div class="steps" id="steps"></div>
+</div>
+</section>
+
+<section class="band" id="umowa">
+<div class="in two">
+<div>
+<h2>AI czyta umowę zaraz po jej wgraniu</h2>
+<p>W panelu są już umowy, specyfikacje i rysunki w PDF, np. pliki „Umowa_…”, „Specyfikacja_…”, „Rys_…”. Gdy ktoś wgra je do zlecenia, Claude przeczyta całość (tekst i rysunki) i w ciągu kilku minut przygotuje trzy rzeczy:</p>
+<ol>
+<li><b>Wstępną listę materiałów:</b> płyty według dekorów, fronty, blaty, okucia, uchwyty, oświetlenie, AGD. To szkic dla technologa, a nie gotowa rozpiska.</li>
+<li><b>Pytania do osoby, która podpisała umowę</b> (Kamil, Mateusz Nizielski albo Adam Gołuński), na przykład: „Uchwyty: w specyfikacji jest »czarne, 160 mm«, ale nie ma modelu. Klient miał dosłać link?”, „Na rysunku zmywarka 60, w specyfikacji 45: która?”.</li>
+<li><b>Listę rzeczy do dosłania przez klienta:</b> modele AGD, link do uchwytów, kolor silikonu itp.</li>
+</ol>
+<p>Odpowiedzi podpisującego trafiają do <b>„Ustaleń zlecenia”</b>, więc technolog i monterzy widzą je w jednym miejscu. To chroni przed sytuacją „handlowiec wiedział, ale nie zapisał”.</p>
+</div>
+<div>
+<div class="card" style="margin-top:6px">
+<div class="hd"><b>Analiza umowy – przykład</b><span class="tag due">3 pytania czekają</span><small>przykładowe dane</small></div>
+<div class="bx"><h4>Pytania do podpisującego (Mateusz N.)</h4>
+<div class="rowl"><span>Uchwyty – brak modelu, tylko „czarne 160 mm”</span><span class="tag due">czeka</span></div>
+<div class="rowl"><span>Zmywarka: rysunek 60 cm, specyfikacja 45 cm</span><span class="tag due">czeka</span></div>
+<div class="rowl"><span>Blat – grubość 28 czy 38 mm?</span><span class="tag ok">38 mm</span></div>
+</div>
+<div class="bx"><h4>Wstępna lista materiałów (szkic AI)</h4>
+<div class="rowl"><span>Płyta korpus biała 18 mm</span><span>ok. 6 ark.</span></div>
+<div class="rowl"><span>Fronty lakier mat, sage</span><span>14 szt.</span></div>
+<div class="rowl"><span>Blat dąb 38 mm</span><span>2 elem.</span></div>
+<div class="rowl"><span>Zawiasy z cichym domykiem, szuflady pełny wysuw</span><span>wg rozpiski</span></div>
+</div>
+<div class="bx" style="border-bottom:0"><h4>Klient ma dosłać</h4>
+<div class="rowl"><span>Model płyty indukcyjnej</span><span>prośba wysłana</span></div>
+</div>
+</div>
+<p class="note" style="margin-top:10px">Koszt: ok. 0,30–0,60 zł za umowę (Sonnet czyta PDF ze stronami jako obrazy). To szacunek, sprawdzimy go na pierwszych 10 umowach.</p>
+</div>
+</div>
+</section>
+
+<section class="band soft" id="materialy">
+<div class="in">
+<h2>Lista materiałów łączy technologa, Dominikę i dostawców</h2>
+<div class="two">
+<div>
+<h3>Skąd się bierze</h3>
+<ul>
+<li><b>Gienek (Corpus):</b> Corpus eksportuje listy formatek, materiałów i okuć. Panel wczyta taki plik (CSV/XLS) jednym przyciskiem, bez przepisywania.</li>
+<li><b>Rafał (z Claude):</b> zaczyna od szkicu AI z umowy i poprawia go w rozmowie, w panelu albo przez konektor w swoim Claude.</li>
+<li>Technolog klika <b>„Rozpiska gotowa”</b>, co zalicza krok 3, a pozycje trafiają do Dominiki.</li>
+</ul>
+<h3>Jak żyje</h3>
+<p>Każda pozycja ma jeden stan: <b>do zamówienia → zamówione → potwierdzone (z terminem) → dostarczone</b>. Stany zmieniają się głównie same, na podstawie maili:</p>
+<ul>
+<li>Dominika wysyła zamówienie z zamowienia@, a AI czyta folder Wysłane i oznacza pozycje jako „zamówione”.</li>
+<li>Dostawca potwierdza termin, a AI wpisuje „potwierdzone, termin 12.01”.</li>
+<li>Gdy przyjdzie WZ albo awizo, ktoś klika „przyjechało” lub wysyła zdjęcie dostawy na WhatsApp.</li>
+</ul>
+</div>
+<div>
+<h3>Co już mamy, a czego brakuje</h3>
+<p><span class="big">883</span><br>dostaw AI wyłapało już z maili, ale tylko <b>145</b> z nich jest przypisanych do zlecenia. Lista materiałów rozwiąże ten problem: mail dopasowuje się do konkretnej pozycji (dostawca i materiał), a nie zgadujemy zlecenia po nazwisku.</p>
+<p><b>Widok Dominiki</b> grupuje pozycje „do zamówienia” według dostawcy, czyli jeden mail do dostawcy na kilka zleceń naraz. Na górze stoją pozycje, którym kończy się czas do M-14.</p>
+<p>Zamówienie przez stronę dostawcy też zostawia mail z potwierdzeniem, więc AI je zobaczy.</p>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band" id="tablica">
+<div class="in">
+<h2>Tablica nadchodzących zleceń: gdzie się pali, widać w sekundę</h2>
+<p>Zlecenia są ułożone według daty montażu. Każda kropka to jeden z 9 kroków, a kolumna „Następny krok” mówi, kto ma co zrobić i do kiedy. Tę tablicę ogląda Daniel każdego ranka.</p>
+<div class="legend"><span><i class="d ok"></i>zrobione</span><span><i class="d due"></i>termin w ciągu 7 dni</span><span><i class="d late"></i>spóźnione</span><span><i class="d"></i>jeszcze nie teraz</span></div>
+<div class="scroll">
+<table class="board stack" id="board">
+<thead><tr><th>Montaż</th><th>Zlecenie</th><th>9 kroków</th><th>Następny krok</th><th>Stan</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+<p class="note">Przykładowe dane. Kliknięcie wiersza otwiera kartę zamówienia na sekcji „Przebieg zlecenia”.</p>
+</div>
+</section>
+
+<section class="band soft" id="karta">
+<div class="in">
+<h2>Na karcie zamówienia: jedna sekcja na dole, wszystko o przebiegu</h2>
+<p>Góra karty zostaje bez zmian. Pod nią dochodzi zwijana sekcja „Przebieg zlecenia” z czterema blokami. Szczegóły (każdy mail, każda wiadomość) są o jedno kliknięcie dalej, nie na wierzchu.</p>
+<div class="card" id="cardm">
+<div class="hd"><b>Przebieg zlecenia</b><span class="tag due">krok 5: brakuje potwierdzenia blatu</span><small>przykładowe dane</small></div>
+<div class="bx"><div class="pipe" id="pipe"></div></div>
+<div class="bd">
+<div class="bx"><h4>Materiały: 11 z 13 na miejscu</h4>
+<div class="rowl"><span>Fronty lakier – Lakiernia X</span><span class="tag due">potw. 08.01</span></div>
+<div class="rowl"><span>Blat dąb 38 – Dostawca Y</span><span class="tag due">brak potw., M-14 = 30.12</span></div>
+<div class="rowl"><span>Płyty, okucia, uchwyty</span><span class="tag ok">dostarczone</span></div>
+</div>
+<div class="bx"><h4>Ustalenia i pytania</h4>
+<div class="rowl"><span>Zmywarka 45 cm (odp. Mateusz N.)</span><span class="tag ok">ustalone</span></div>
+<div class="rowl"><span>Model uchwytów – klient ma dosłać</span><span class="tag due">czeka 3 dni</span></div>
+</div>
+<div class="bx"><h4>Produkcja</h4>
+<div class="rowl"><span>Cięcie CNC – Bartek</span><span>plan do 03.01</span></div>
+<div class="rowl"><span>Oklejanie – Wadim / Boiko</span><span>plan do 06.01 (M-7)</span></div>
+<div class="rowl"><span>Skręcanie – ekipa Janka</span><span>07–09.01</span></div>
+</div>
+<div class="bx"><h4>Montaż i poprawki</h4>
+<div class="rowl"><span>Montaż 13–14.01, ekipa Tomka</span><span>w grafiku</span></div>
+<div class="rowl"><span>Raporty z WhatsApp</span><span>—</span></div>
+<div class="rowl"><span>Do dorobienia</span><span>0</span></div>
+</div>
+</div>
+</div>
+</div>
+</section>
+
+<section class="band" id="kto">
+<div class="in">
+<h2>Kto co widzi: „Moje na dziś” zamiast całego panelu</h2>
+<p>Rano każdy dostaje krótką listę (w panelu oraz mailem lub na WhatsApp). Na listę trafia tylko to, co trzeba zrobić dziś albo co jest spóźnione.</p>
+<div class="roles" id="roles"></div>
+</div>
+</section>
+
+<section class="band soft" id="ai">
+<div class="in two">
+<div>
+<h2>Nadzór AI: pilnuje, ale nie zasypuje wiadomościami</h2>
+<table class="t">
+<tr><th>Kiedy</th><th>Co robi AI</th><th>Do kogo</th></tr>
+<tr><td>Codziennie 7:00</td><td>„Moje na dziś” dla każdej osoby</td><td>każdy ze swoją listą</td></tr>
+<tr><td>Codziennie 7:00</td><td>Zagrożone montaże w najbliższych 3 tygodniach i propozycja, co zrobić</td><td>Daniel</td></tr>
+<tr><td>Od razu</td><td>Montaż w grafiku za ≤ 7 dni, a materiał nie dotarł; dostawca przesunął termin poza M-14</td><td>Daniel + Dominika</td></tr>
+<tr><td>Od razu</td><td>Pytanie z umowy czeka ponad 2 dni</td><td>podpisujący</td></tr>
+<tr><td>Po raporcie montera</td><td>Brak lub błąd: lista do dorobienia, pytanie do biura</td><td>Daniel (już działa)</td></tr>
+<tr><td>Piątek</td><td>Tydzień w liczbach: ile kroków na czas, co się spóźnia najczęściej i dlaczego</td><td>Kamil, Daniel</td></tr>
+</table>
+</div>
+<div>
+<h3>Limity, żeby to nie był spam</h3>
+<ul>
+<li>Maksymalnie 1 poranna wiadomość na osobę. Pilne alerty tylko przy realnym zagrożeniu montażu.</li>
+<li>Monterzy dostają tylko swoje: przypomnienie o raporcie (18:00) i informację o zmianie w ich grafiku.</li>
+<li>Wszystko, co AI zrobiło samo, trafia do Dziennika zmian i można to cofnąć (jak dziś).</li>
+<li>AI niczego nie zamawia i nie zmienia statusów zleceń. Podpowiada, a decyzję podejmuje człowiek.</li>
+</ul>
+<h3>Koszt API</h3>
+<p>Poranne listy (Haiku) to grosze, a czytanie umów ok. 0,30–0,60 zł za sztukę. Łącznie, szacunkowo, kilkanaście–kilkadziesiąt zł miesięcznie przy obecnej liczbie zleceń (ok. 45 w toku). Koszty są liczone w panelu na bieżąco.</p>
+</div>
+</div>
+</section>
+
+<section class="band" id="etapy">
+<div class="in">
+<h2>Kolejność budowy: najpierw to, co od razu pokaże stan zleceń</h2>
+<p>Każdy etap działa sam i po każdym robimy przerwę na ocenę z Danielem. Kolejny ruszy dopiero po Twoim OK.</p>
+<div class="plan" id="plan"></div>
+</div>
+</section>
+
+<section class="band soft" id="pytania">
+<div class="in">
+<h2>6 pytań przed startem</h2>
+<ol class="qs">
+<li><b>Boiko</b> nie ma konta w panelu (Wadim ma: „Vadzim KUKHAR”). Czy założyć mu konto, czy oklejanie zgłasza Wadim za obu?</li>
+<li><b>Eksport z Corpusa:</b> czy Gienek może wysłać jeden przykładowy plik (lista formatek, materiałów, okuć) z dowolnego zlecenia? Od niego zależy, jak dokładnie panel wczyta rozpiskę.</li>
+<li><b>Pytania z umowy:</b> czy podpisujący ma dostawać je w panelu z mailem (moja propozycja), czy na WhatsApp? Do klienta AI nie pisze samo: prośbę do klienta wysyła podpisujący jednym kliknięciem.</li>
+<li><b>Pomiar:</b> zostawiamy go jako krok 2 przed rozpiską? Jeśli tak, do kiedy powinien być zrobiony (np. M-28)?</li>
+<li><b>Rodzaje montażu:</b> czy wystarczą 3 normy na start (kuchnia, szafy i zabudowy, małe zlecenia), a Daniel je potem doprecyzuje?</li>
+<li><b>Zamówienia Dominiki:</b> czy zawsze idą z zamowienia@ (lub z kopią na ten adres)? Bez tego AI nie zobaczy, co zamówiono.</li>
+</ol>
+<p style="margin-top:18px"><b>👤 TWÓJ KROK:</b> przejrzyj plan (możesz go pokazać Danielowi, Rafałowi i Gienkowi), odpowiedz na pytania i napisz, czy zaczynamy od C1.</p>
+</div>
+</section>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c]);
+
+/* oś czasu: dni od -24 do +3 */
+const D0=-24,D1=3,pct=d=>((d-D0)/(D1-D0)*100);
+const bl=[
+ [[-24,-21,'Umowa → AI','pytania','#b9cfe6'],[-21,-19,'Rozpiska','Rafał / Gienek','#9fc2ea']],
+ [[-20,-14,'Zamówienia i dostawy','Dominika + AI z maili','#f2c26b']],
+ [[-14,-10,'Cięcie CNC','Bartek','#d9b98c'],[-10,-7,'Oklejanie','Wadim / Boiko','#e6cfae']],
+ [[-7,-1,'Skręcanie na warsztacie','ekipy / monterzy','#a9d8b8'],[0,2,'Montaż','WhatsApp','#ff9b80']]
+];
+const gates=[[-21,'rozpisane'],[-14,'płyty są'],[-7,'gotowe do skręcania'],[0,'montaż']];
+const ticks=[-21,-14,-10,-7,0];
+let h='';
+bl.forEach((lane,i)=>{h+='<div class="lane">'+lane.map(b=>`<div class="blk" style="left:${pct(b[0])}%;width:${pct(b[1])-pct(b[0])}%;background:${b[4]}">${esc(b[2])}<span>${esc(b[3])}</span></div>`).join('')+(i==0?gates.map(g=>`<div class="gate" style="left:${pct(g[0])}%;height:${4*46}px"><span class="gl">${esc(g[1])}</span></div>`).join(''):'')+'</div>'});
+h='<div style="height:22px"></div>'+h+'<div class="axis">'+ticks.map(t=>`<div class="tick${t==0?' m':''}" style="left:${pct(t)}%"><b></b>${t==0?'M':'M'+t}</div>`).join('')+'</div>';
+document.getElementById('tl').innerHTML=h;
+
+/* kroki */
+const steps=[
+ ['Umowa','handlowiec / podpisujący','wgrane PDF: umowa, specyfikacja, rysunki; AI zadało pytania','po podpisaniu','umowa'],
+ ['Pomiar','osoba mierząca','pomiar wpisany, rysunki poprawione','przed rozpiską','pomiar'],
+ ['Rozpiska','Rafał / Gienek','lista materiałów kompletna, „Rozpiska gotowa”','M-21','rozpiska'],
+ ['Zamówienie','Dominika','każda pozycja zamówiona (AI widzi mail w Wysłanych)','M-20','plyty_zamowione, fronty, okucia'],
+ ['Dostawa','AI z maili + kto przyjmuje','wszystkie płyty i okucia na miejscu; fronty i blaty wg terminu','M-14','nowe – z listy materiałów'],
+ ['Cięcie CNC','Bartek','pocięte (przycisk lub WhatsApp „pocięte Nowak”)','M-10','plyty_ciete'],
+ ['Oklejanie','Wadim, Boiko','oklejone, gotowe do skręcania','M-7','plyty_oklejone'],
+ ['Skręcanie','ekipa warsztatowa lub monterzy (przydziela Daniel)','skręcone i gotowe do transportu','M-1','zamontowane_warsztat, gotowe_transport'],
+ ['Montaż i odbiór','ekipa montażowa, potem Daniel','raporty z WhatsApp → 100%, lista do dorobienia pusta, klient odebrał','M → odbiór','w_trakcie_montazu + Poprawki']
+];
+document.getElementById('steps').innerHTML=steps.map((s,i)=>`<div class="step"><h3><span class="n">${i+1}</span>${esc(s[0])}<span class="when">${esc(s[3])}</span></h3><dl><dt>Kto</dt><dd>${esc(s[1])}</dd><dt>Zrobione</dt><dd>${esc(s[2])}</dd><dt>Dziś w panelu</dt><dd><small>${esc(s[4])}</small></dd></dl></div>`).join('');
+
+/* tablica – przykładowe dane */
+const rows=[
+ ['Pn 04.01','Nowak – kuchnia, Gdynia','ok ok ok ok ok due todo todo todo','Cięcie CNC – Bartek, do 25.12','due','w ciągu 7 dni'],
+ ['Czw 07.01','Zielińska – szafy, Rumia','ok ok ok late todo todo todo todo todo','Zamówienie frontów – Dominika, było do 18.12','late','spóźnione 4 dni'],
+ ['Pn 11.01','Kaczmarek – kuchnia + spiżarnia, Sopot','ok ok ok ok due todo todo todo todo','Dostawa blatu – brak potwierdzenia, M-14 = 28.12','due','w ciągu 7 dni'],
+ ['Czw 14.01','Wójcik – zabudowa, Gdańsk','ok ok due todo todo todo todo todo todo','Rozpiska – Gienek, do 24.12','due','w ciągu 7 dni'],
+ ['Pn 18.01','Lewandowski – garderoba, Chwaszczyno','ok ok todo todo todo todo todo todo todo','Rozpiska – Rafał, do 28.12','ok','na czas'],
+ ['Pt 29.01','Mazur – kuchnia, Gdańsk','ok due todo todo todo todo todo todo todo','Pomiar – nieumówiony, do 01.01 (M-28)','due','do umówienia']
+];
+document.querySelector('#board tbody').innerHTML=rows.map(r=>`<tr><td><b>${esc(r[0])}</b></td><td>${esc(r[1])}</td><td><div class="dots">${r[2].split(' ').map(c=>`<i class="d ${c=='todo'?'':c}"></i>`).join('')}</div></td><td>${esc(r[3])}</td><td><span class="tag ${r[4]}">${esc(r[5])}</span></td></tr>`).join('');
+addEventListener('claude:export',e=>e.detail.setRows('#board',rows.map(r=>({'Montaż':r[0],'Zlecenie':r[1],'Następny krok':r[3],'Stan':r[5]}))));
+
+/* pipeline na karcie */
+const pp=[['Umowa','ok'],['Pomiar','ok'],['Rozpiska','ok'],['Zamówienie','ok'],['Dostawa','due'],['Cięcie',''],['Oklejanie',''],['Skręcanie',''],['Montaż','']];
+document.getElementById('pipe').innerHTML=pp.map(p=>`<div class="${p[1]}">${esc(p[0])}</div>`).join('');
+
+/* role */
+const roles=[
+ ['Technolog','Rafał, Gienek',['Zlecenia do rozpisania, od najpilniejszego (M-21)','Szkic materiałów z umowy i ustalenia','Import z Corpusa albo rozpiska z Claude']],
+ ['Zamówienia','Dominika',['Pozycje do zamówienia pogrupowane wg dostawcy','Dostawy bez potwierdzenia terminu','Dostawy zagrażające M-14']],
+ ['CNC','Bartek',['Co ciąć dziś i jutro: tylko zlecenia, których płyty już są','Zgłoszenie: przycisk lub WhatsApp „pocięte Nowak”']],
+ ['Oklejanie','Wadim, Boiko',['Co okleić (pocięte), według terminu M-7','Zgłoszenie jak wyżej']],
+ ['Warsztat','ekipy: Janek, Krzysiek, Mykola i inni',['Co skręcać, według grafiku Daniela','Braki zgłaszane na WhatsApp → lista do dorobienia']],
+ ['Montaż','ekipy montażowe',['Grafik i adres na jutro','Raport głosówką, tekstem lub zdjęciem (działa)']],
+ ['Kierownik produkcji','Daniel',['Tablica nadchodzących zleceń','Alerty o zagrożonych montażach','Grafik i przydział ekip (jak dziś)']],
+ ['Właściciel','Kamil',['Piątkowe podsumowanie tygodnia','Decyzje z kolejki (jak dziś)','Pytania z umów, które sam podpisał']]
+];
+document.getElementById('roles').innerHTML=roles.map(r=>`<div class="role"><h3>${esc(r[0])}</h3><div class="who">${esc(r[1])}</div><ul>${r[2].map(x=>`<li>${esc(x)}</li>`).join('')}</ul></div>`).join('');
+
+/* etapy budowy */
+const plan=[
+ ['C1','Ścieżka i tablica','9 kroków na istniejącej liście kontrolnej: terminy liczone od daty montażu, osoby odpowiedzialne, kolory. Tablica nadchodzących zleceń i sekcja „Przebieg zlecenia” na karcie zamówienia. Dane są już w panelu, więc od pierwszego dnia widać, gdzie się pali.','ok. 2 dni pracy, bez nowych kosztów API'],
+ ['C2','AI czyta umowę','Analiza PDF-ów po wgraniu: szkic materiałów, pytania do podpisującego, lista rzeczy do dosłania przez klienta, odpowiedzi w Ustaleniach zlecenia. Test na 10 ostatnich umowach przed włączeniem.','ok. 2 dni; ok. 0,30–0,60 zł za umowę'],
+ ['C3','Lista materiałów i zamówienia','Lista pozycji zlecenia (import z Corpusa i edycja z Claude), widok Dominiki według dostawców, dopasowanie maili (Wysłane, potwierdzenia, WZ) do pozycji, a nie tylko do zlecenia.','ok. 3 dni; potrzebny przykładowy eksport z Corpusa'],
+ ['C4','Produkcja','Widoki „do cięcia”, „do oklejenia” i „do skręcania”, zgłaszanie przyciskiem lub przez WhatsApp (Bartek, Wadim, ekipy warsztatowe), skręcanie w grafiku Daniela.','ok. 2 dni'],
+ ['C5','„Moje na dziś” i alerty','Poranne listy 7:00 dla każdej osoby, natychmiastowe alerty o zagrożonych montażach, piątkowe podsumowanie, normy według rodzaju montażu z podpowiedziami AI.','ok. 2 dni; grosze dziennie (Haiku)']
+];
+document.getElementById('plan').innerHTML=plan.map(p=>`<div class="ph"><b class="id">${esc(p[0])}</b><div><h3>${esc(p[1])}</h3><p>${esc(p[2])}</p><small>${esc(p[3])}</small></div></div>`).join('');
+}
+</script>
+</body>
+</html>
