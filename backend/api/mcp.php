@@ -60,6 +60,8 @@ foreach ($paczka as $msg) {
   if (!array_key_exists('id', $msg)) continue;   // powiadomienia (np. notifications/initialized) – bez odpowiedzi
   switch ($metoda) {
     case 'initialize':
+      require_once __DIR__ . '/../lib/harmonogram.php';
+      $harmKto = harm_moze($user); $harmKamil = $harmKto && harm_moze_zatwierdzac($user);
       $wersje = ['2025-06-18', '2025-03-26', '2024-11-05'];
       $chce = (string)($par['protocolVersion'] ?? '');
       $wyniki[] = ['jsonrpc' => '2.0', 'id' => $id, 'result' => [
@@ -68,7 +70,11 @@ foreach ($paczka as $msg) {
         'serverInfo' => ['name' => 'panel-smartmeble', 'title' => 'Panel SMART MEBLE – grafik', 'version' => '1.0.0'],
         'instructions' => "Panel zamówień SMART MEBLE (stolarnia). Narzędzia: grafik pracy, przepracowane dni, przypisania monterów, karta zamówienia, zmiana pól i statusu zamówień, uwagi, wpłaty, zakończenie zamówień; Harmonogram AI (harmonogram_*: wspólny czat z panelu, etapy zleceń, dostawy z poczty, kolejka zleceń zmian). "
           . "Zalogowany: {$user['full_name']}. Zasady: (1) najpierw ustal id pracowników („pracownicy”) i zamówień („zamowienia_szukaj”) – nie zgaduj; "
-          . "(2) każda zmiana (grafik_zmien, przypisania_zmien, zamowienia_zmien, uwagi_dodaj, wplaty_dodaj, zamowienia_zakoncz) to tylko PODGLĄD; pokaż użytkownikowi podsumowanie i zapisuj narzędziem „zatwierdz” wyłącznie po jego wyraźnej zgodzie; "
+          . ($harmKto ? "(2) TY PRACUJESZ BEZPOŚREDNIO W PANELU: zmiany (grafik_zmien, przypisania_zmien, terminy w zamowienia_zmien, uwagi_dodaj, harmonogram_etapy_zmien, harmonogram_dostawy_zmien) ZAPISUJĄ SIĘ OD RAZU – nie pytaj „czy zapisać?”, gdy polecenie jest jasne; po zapisie napisz krótko co zmieniłeś (klient, co, kiedy). "
+              . ($harmKamil ? "Kamil zatwierdza wszystko sam; „harmonogram_do_decyzji” pokazuje, co czeka na jego decyzję (zmiany od Daniela, modernizacje, sugestie), a „harmonogram_decyzja” je rozstrzyga. "
+                            : "Zmiany wymagające decyzji Kamila (status i dane zamówień, wpłaty, zakończenie zleceń) nie zapisują się – trafiają do Kamila; powiedz to użytkownikowi. ")
+              . "Każda zmiana ma ślad w Dzienniku zmian (harmonogram_dziennik), pomyłkę cofa „harmonogram_cofnij”. NA POCZĄTKU rozmowy o planowaniu przeczytaj „harmonogram_ustalenia” (wspólna pamięć Kamila i Daniela – ich czaty są osobne), a każdą decyzję, którą powinna znać druga osoba, zapisz „harmonogram_ustalenie_dodaj”; "
+            : "(2) każda zmiana (grafik_zmien, przypisania_zmien, zamowienia_zmien, uwagi_dodaj, wplaty_dodaj, zamowienia_zakoncz) to tylko PODGLĄD; pokaż użytkownikowi podsumowanie i zapisuj narzędziem „zatwierdz” wyłącznie po jego wyraźnej zgodzie; ")
           . "(3) przy niejasnościach (nazwisko pasuje do kilku osób lub zamówień, brak zamówienia w panelu) zapytaj użytkownika zamiast wybierać; "
           . "(4) duże paczki (np. cały miesiąc) dziel najwyżej po 600 zmian; (5) po zapisie podaj numer paczki – „cofnij” przywraca stan sprzed niej.",
       ]];

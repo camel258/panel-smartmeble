@@ -215,7 +215,8 @@ function liczniki(l){
     if(k==='koszt_api'){ const c=l.koszt_api; return '<div class="'+(c.procent>=80?'alarm':'')+'" title="Wczoraj '+usd(c.wczoraj)+' USD · łącznie '+usd(c.lacznie)+' USD · prognoza na miesiąc '+usd(c.prognoza_miesiac)+' USD"><b>'+usd(c.miesiac)+' USD</b>'+esc(S.nazwyLicz[k]||k)+' ('+c.procent+'% z '+usd(c.pula)+')</div>'; }
     const kafel = '<div class="'+((k==='pytania'||k==='do_przypisania')&&l[k]?'alarm':'')+(LINKI[k]?' link':'')+'"><b>'+Number(l[k]||0)+'</b>'+esc(S.nazwyLicz[k]||k)+'</div>';
     return LINKI[k] ? '<a href="harmonogram_ai_karty.html#'+LINKI[k]+'" title="Otwórz listę">'+kafel+'</a>' : kafel;
-  }).join('');
+  }).join('') + '<a href="harmonogram_ai_karty.html#dziennik" title="Kto, kiedy i co zmienił"><div class="link"><b>📋</b>Dziennik zmian</div></a>'
+    + '<a href="harmonogram_ai_karty.html#ustalenia" title="Wspólne ustalenia Kamila i Daniela"><div class="link"><b>📌</b>Ustalenia</div></a>';
 }
 // ── widoki z konfiguracji ──
 function zakladki(){

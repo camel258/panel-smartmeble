@@ -5,7 +5,8 @@
 // Zasady (decyzja Kamila 22.12.2026): polecenia Kamila i Daniela o grafiku, etapach i dostawach panel zapisuje OD RAZU (z możliwością cofnięcia);
 // pozostałe zmiany (normy, dane zamówień, zmiany w systemie, sugestie AI) czekają na decyzję Kamila. Liczby liczy kod; wszystko w dzienniku.
 
-require_once __DIR__ . '/mcp_grafik.php';   // narzędzia konektora (grafik, zamówienia, podgląd/zatwierdzanie/cofanie)
+require_once __DIR__ . '/mcp_grafik.php';
+require_once __DIR__ . '/harm_dziennik.php';   // dziennik zmian, ustalenia, decyzje Kamila   // narzędzia konektora (grafik, zamówienia, podgląd/zatwierdzanie/cofanie)
 
 const HARM_MODEL = 'claude-sonnet-5-5';
 const HARM_MODEL_TANI = 'claude-haiku-5-5';   // wstępne przesiewanie poczty (ok. 20× taniej); bez serwerowego modelu zapasowego
@@ -65,6 +66,7 @@ function harm_schemat(PDO $pdo): void {
     id INT UNSIGNED AUTO_INCREMENT PRIMARY KEY, tytul VARCHAR(200) NOT NULL, opis TEXT NOT NULL, uzasadnienie TEXT NULL, przyklad TEXT NULL,
     priorytet VARCHAR(10) NOT NULL DEFAULT 'sredni', status VARCHAR(20) NOT NULL DEFAULT 'nowe', user_id INT UNSIGNED NULL, autor VARCHAR(120) NULL,
     utworzono DATETIME NOT NULL, zmieniono DATETIME NULL)$t");
+  harm_schemat_dziennik($pdo);
   $kol = $pdo->query("SHOW COLUMNS FROM harm_zlecenia_zmian LIKE 'rodzaj'")->fetch();
   if (!$kol) $pdo->exec("ALTER TABLE harm_zlecenia_zmian ADD rodzaj VARCHAR(20) NOT NULL DEFAULT 'zmiana' AFTER id, ADD decyzja_komentarz TEXT NULL, ADD decyzja_kto INT UNSIGNED NULL, ADD decyzja_kiedy DATETIME NULL");
   $pdo->exec("CREATE TABLE IF NOT EXISTS harm_dziennik (
@@ -477,8 +479,6 @@ function harm_t_zlecenie(PDO $pdo, array $user, array $a): array {
   $kat = harm_katalog_zlecen(); if (!is_dir($kat)) @mkdir($kat, 02750, true);
   @file_put_contents($kat . '/' . $nr . '.md', $md);
   harm_dziennik($pdo, $user, 'zlecenie', "Nowe zlecenie zmiany {$nr}: {$tytul} ({$zrodlo})");
-  if ($zrodlo !== 'czat Harmonogram AI') $pdo->prepare("INSERT INTO harm_czat(user_id,autor,rola,tresc,utworzono) VALUES(?,?,'system',?,NOW())")
-    ->execute([(int)$user['id'], $user['full_name'], '📝 ' . harm_imie($user) . " dodał(a) zlecenie zmiany {$nr}: {$tytul} ({$zrodlo})"]);
   $k = harm_uzytkownik($pdo, 1);
   if ($k && $k['email']) @smtp_send($k['email'], envv('SMTP_FROM', 'powiadomienia@smartmeble.pl'), 'Panel – Harmonogram AI', "Nowe zlecenie zmiany {$nr}: {$tytul}",
     '<div style="font:15px/1.5 Arial,sans-serif"><p>Powstało zlecenie zmiany w panelu (zlecił: ' . htmlspecialchars($user['full_name']) . ', ' . htmlspecialchars($zrodlo) . ').</p><h3>' . $nr . ': ' . htmlspecialchars($tytul) . '</h3><p>' . nl2br(htmlspecialchars($opis)) . '</p><p>Aby je zrealizować, napisz w sesji Claude Code panelu: <b>„zrób zlecenia z kolejki”</b>. Na produkcję trafi dopiero po Twojej akceptacji.</p></div>');
@@ -539,6 +539,9 @@ function harm_narzedzia(): array {
   $o[] = ['name' => 'widok_cofnij', 'description' => 'Przywraca poprzedni wygląd zakładki.', 'input_schema' => ['type' => 'object', 'properties' => new stdClass()]];
   $o[] = ['name' => 'zlecenie_zmiany', 'description' => 'Zapisuje zlecenie nowej funkcji panelu, której nie da się zrobić konfiguracją (nowe pole w bazie, nowy typ widoku, integracja). Czeka na decyzję Kamila, potem realizuje je sesja Claude Code. Używaj po uzgodnieniu w rozmowie.',
     'input_schema' => ['type' => 'object', 'properties' => ['tytul' => ['type' => 'string'], 'opis' => ['type' => 'string'], 'uzasadnienie' => ['type' => 'string'], 'przyklad' => ['type' => 'string'], 'priorytet' => ['type' => 'string', 'enum' => ['niski', 'sredni', 'wysoki']]], 'required' => ['tytul', 'opis']]];
+  $o[] = ['name' => 'ustalenia', 'description' => 'Wspólne ustalenia Kamila i Daniela (decyzje z ich czatów Claude). Sprawdź przed planowaniem.', 'input_schema' => ['type' => 'object', 'properties' => new stdClass()]];
+  $o[] = ['name' => 'ustalenie_dodaj', 'description' => 'Zapisuje ustalenie, które zapadło w rozmowie (krótko: co, kogo dotyczy, od kiedy).',
+    'input_schema' => ['type' => 'object', 'properties' => ['tresc' => ['type' => 'string'], 'zamowienie_id' => ['type' => 'integer']], 'required' => ['tresc']]];
   $o[] = ['name' => 'sugestia', 'description' => 'Zgłasza Twój własny pomysł (usprawnienie organizacji pracy, zmianę planu, której nikt nie zlecił, modernizację). Trafia do paska „Do zatwierdzenia przez Kamila”; nie wykonuj go, dopóki Kamil nie zaakceptuje.',
     'input_schema' => ['type' => 'object', 'properties' => ['tytul' => ['type' => 'string'], 'opis' => ['type' => 'string', 'description' => 'Co konkretnie proponujesz zrobić'], 'uzasadnienie' => ['type' => 'string'], 'priorytet' => ['type' => 'string', 'enum' => ['niski', 'sredni', 'wysoki']]], 'required' => ['tytul', 'opis']]];
   $o[] = ['name' => 'koszty_api', 'description' => 'Ile wydano na API Claude (wczoraj, ten miesiąc, łącznie) na tle miesięcznej puli.', 'input_schema' => ['type' => 'object', 'properties' => new stdClass()]];
@@ -552,7 +555,7 @@ function harm_wykonaj(PDO $pdo, array $user, string $nazwa, array $a, array &$ak
     $w = mcp_wywolaj($pdo, $user, $nazwa, $a);
     if (isset($w['PODGLAD'], $w['kod']))
       return harm_akcja_po_podgladzie($pdo, $user, $akcje, ['typ' => 'mcp', 'kod' => $w['kod'], 'opis' => $w['opis'] ?? $nazwa, 'zmiany' => array_slice(harm_podglad_tekst($w['zmiany'] ?? []), 0, 60),
-        'user_id' => (int)$user['id'], 'narzedzie' => $nazwa, 'args' => $a], harm_od_razu($nazwa, $a), $w);
+        'user_id' => (int)$user['id'], 'narzedzie' => $nazwa, 'args' => $a], harm_moze_zatwierdzac($user) || harm_od_razu($nazwa, $a), $w);
     return $w;
   }
   switch ($nazwa) {
@@ -579,10 +582,12 @@ function harm_wykonaj(PDO $pdo, array $user, string $nazwa, array $a, array &$ak
     case 'zlecenie_zmiany': $w = harm_t_zlecenie($pdo, $user, $a); $akcje[] = ['typ' => 'zlecenie', 'numer' => $w['numer'], 'opis' => (string)$a['tytul']]; return $w;
     case 'sugestia': $w = harm_t_zlecenie($pdo, $user, $a + ['_rodzaj' => 'sugestia']); $akcje[] = ['typ' => 'sugestia', 'numer' => $w['numer'], 'opis' => (string)$a['tytul']]; return $w;
     case 'koszty_api': return harm_koszty($pdo);
+    case 'ustalenia': return ['ustalenia' => harm_ustalenia_lista($pdo)];
+    case 'ustalenie_dodaj': return ['ZAPISANO' => true, 'id' => harm_ustalenie_dodaj($pdo, $user, (string)($a['tresc'] ?? ''), (int)($a['zamowienie_id'] ?? 0) ?: null, 'czat_ai')];
     default: throw new HarmBlad("Nieznane narzędzie: {$nazwa}");
   }
   return harm_akcja_po_podgladzie($pdo, $user, $akcje, ['typ' => 'harm', 'kod' => $w['kod'], 'opis' => $w['opis'], 'zmiany' => array_slice($w['zmiany'], 0, 60),
-    'user_id' => (int)$user['id'], 'narzedzie' => $nazwa, 'args' => $a], harm_od_razu($nazwa, $a), $w);
+    'user_id' => (int)$user['id'], 'narzedzie' => $nazwa, 'args' => $a], harm_moze_zatwierdzac($user) || harm_od_razu($nazwa, $a), $w);
 }
 /** Po podglądzie: zapis od razu (polecenia Kamila/Daniela) albo oczekiwanie na decyzję Kamila. Zwraca wynik dla modelu. */
 function harm_akcja_po_podgladzie(PDO $pdo, array $user, array &$akcje, array $akcja, bool $odRazu, array $w): array {
@@ -596,7 +601,9 @@ function harm_akcja_po_podgladzie(PDO $pdo, array $user, array &$akcje, array $a
   else harm_zatwierdz($pdo, $user, $akcja['kod']);
   $akcja['stan'] = 'zatwierdzona'; $akcja['kto'] = 'AI na polecenie: ' . harm_imie($user); $akcja['kiedy'] = date('Y-m-d H:i');
   $akcje[] = $akcja;
-  harm_dziennik($pdo, $user, 'zapis_od_razu', 'Zapisano od razu (polecenie ' . harm_imie($user) . '): ' . $akcja['opis'], $akcja);
+  $akcja['wpis'] = harm_zmiana_zapisz($pdo, $user, 'czat_ai', HARM_KONEKTOR_ZMIANY[$akcja['narzedzie']] ?? HARM_KONEKTOR_ZMIANY['harmonogram_' . $akcja['narzedzie']] ?? $akcja['narzedzie'],
+    $akcja['opis'], $zmiany, $akcja['typ'], $akcja['typ'] === 'mcp' ? $akcja['paczka'] : $akcja['kod'], harm_zlecenia_z_args($akcja['args']));
+  $akcje[count($akcje) - 1] = $akcja;
   return ['ZAPISANO' => true, 'opis' => $akcja['opis'], 'liczba_zmian' => $ile, 'zmiany' => $zmiany,
     'informacja' => 'Zapisano w panelu. W czacie pod Twoją odpowiedzią jest przycisk Cofnij. Napisz krótko, co zmieniłeś (czytelnie: klient, co, kiedy – bez numerów technicznych).'];
 }

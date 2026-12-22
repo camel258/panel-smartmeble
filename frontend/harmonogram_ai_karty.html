@@ -29,13 +29,26 @@
 .hk-muted{color:var(--muted);font-size:13px}
 .bt2{background:transparent;color:var(--text);border:1px solid var(--border)}
 .hk-filtr{margin:4px 0 8px;max-width:420px}
+.hk-fil{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:6px 0 10px}
+.hk-fil select,.hk-fil input{max-width:220px}
+.hk-wpis{border:1px solid var(--border);border-radius:10px;padding:8px 12px;margin:6px 0;background:var(--card);font-size:13.5px}
+.hk-wpis.cof{opacity:.55}
+.hk-wpis .gl{display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+.hk-wpis .zr{font-size:11.5px;padding:1px 7px;border-radius:7px;background:var(--field);color:var(--muted)}
+.hk-wpis .zr.claude{background:rgba(96,165,250,.18);color:#60a5fa}.hk-wpis .zr.czat_ai{background:rgba(183,211,49,.18);color:var(--accent)}
+.hk-wpis .zr.whatsapp{background:rgba(52,211,153,.18);color:#34d399}.hk-wpis .zr.poczta{background:rgba(245,158,11,.15);color:#f59e0b}
+.hk-wpis details{margin-top:4px}.hk-wpis summary{cursor:pointer;color:var(--muted);font-size:12.5px}
+.hk-wpis ul{margin:4px 0;padding-left:20px;max-height:300px;overflow:auto}
+.hk-wpis .cofnij{margin-left:auto;padding:3px 10px;font-size:12px;border-radius:8px}
+.hk-ust{display:flex;gap:10px;align-items:flex-start}
+.hk-ust .t{flex:1}
 </style>
 </head>
 <body>
 <div class="app">
   <aside class="sidebar"><div class="brand"></div><nav></nav></aside>
   <div class="content">
-    <div id="appTopbar" data-title="Harmonogram AI – do załatwienia" data-subtitle="Decyzje Kamila, pytania od AI i maile do przypisania"></div>
+    <div id="appTopbar" data-title="Harmonogram AI – do załatwienia" data-subtitle="Decyzje Kamila, dziennik zmian, ustalenia, pytania od AI i maile do przypisania"></div>
     <main class="main">
       <div id="err" class="err" style="margin-bottom:10px"></div>
       <div class="hk-gora"><a class="wroc" href="harmonogram_ai.html">← Wróć do czatu</a><span class="hk-zakl" id="hkZakl"></span></div>
@@ -51,7 +64,8 @@ const $h = id => document.getElementById(id);
 const esc = v => String(v==null?'':v).replace(/[&<>"']/g, s=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[s]));
 function blad(e){ let m=String(e&&e.message||e); try{ const j=JSON.parse(m); m=j.details||j.error||m; }catch(_){} return m; }
 const API = 'harmonogram.php';
-const ZAKL = [['zatwierdz','Do zatwierdzenia przez Kamila','do_zatwierdzenia'],['pytania','Pytania od AI','pytania'],['maile','Maile do przypisania','maile']];
+const ZAKL = [['zatwierdz','Do zatwierdzenia przez Kamila','do_zatwierdzenia'],['dziennik','Dziennik zmian',null],['ustalenia','Ustalenia',null],['pytania','Pytania od AI','pytania'],['maile','Maile do przypisania','maile']];
+let DZ = {kto:'', zlecenie:'', dzien:'', zrodlo:''};
 let D = null, akt = (location.hash||'').slice(1) || 'zatwierdz', filtr = '';
 if(!ZAKL.some(z=>z[0]===akt)) akt = 'zatwierdz';
 
@@ -60,21 +74,21 @@ async function laduj(){
   catch(e){ const m = blad(e); $h('err').textContent = /forbidden|tylko dla/i.test(m) ? 'Harmonogram AI jest dostępny tylko dla Kamila i Daniela.' : m; $h('hkTresc').innerHTML=''; }
 }
 function rysuj(){
-  $h('hkZakl').innerHTML = ZAKL.map(([id,nazwa,k])=>{ const n=(D[k]||[]).length;
-    return '<button data-z="'+id+'" class="'+(id===akt?'on ':'')+(id==='zatwierdz'?'zatw':'')+'">'+esc(nazwa)+'<span class="n'+(n?'':' zero')+'">'+n+'</span></button>'; }).join(' ');
-  ({zatwierdz:rysujZatw, pytania:rysujPyt, maile:rysujMaile})[akt]();
+  $h('hkZakl').innerHTML = ZAKL.map(([id,nazwa,k])=>{ const n=k?(D[k]||[]).length:-1;
+    return '<button data-z="'+id+'" class="'+(id===akt?'on ':'')+(id==='zatwierdz'?'zatw':'')+'">'+esc(nazwa)+(n>=0?'<span class="n'+(n?'':' zero')+'">'+n+'</span>':'')+'</button>'; }).join(' ');
+  ({zatwierdz:rysujZatw, pytania:rysujPyt, maile:rysujMaile, dziennik:rysujDziennik, ustalenia:rysujUstalenia})[akt]();
 }
 $h('hkZakl').addEventListener('click', e=>{ const b=e.target.closest('button[data-z]'); if(!b) return; akt=b.dataset.z; history.replaceState(null,'','#'+akt); rysuj(); });
 window.addEventListener('hashchange', ()=>{ const h=location.hash.slice(1); if(ZAKL.some(z=>z[0]===h)){ akt=h; rysuj(); } });
 
 // ── do zatwierdzenia przez Kamila ──
-const ETYK = {propozycja:['prop','Zmiana danych'], sugestia:['sug','Sugestia AI'], zmiana:['zm','Modernizacja / zmiana w systemie']};
+const ETYK = {oczekujaca:['prop','Zmiana danych'], propozycja:['prop','Zmiana danych'], sugestia:['sug','Sugestia AI'], zmiana:['zm','Modernizacja / zmiana w systemie']};
 function rysujZatw(){
   const L = D.do_zatwierdzenia||[], kamil = D.ja.zatwierdza;
   let h = '<div class="hk-muted">Tu trafia wszystko, czego AI nie robi samo: modernizacje panelu, sugestie AI i zmiany danych wymagające decyzji Kamila. Możesz zdecydować tutaj albo napisać w czacie.'+(kamil?'':' <b>Decyduje Kamil</b> – możesz dopisać komentarz.')+'</div>';
   if(!L.length) h += '<div class="hk-el">✔ Nic nie czeka na decyzję.</div>';
   for(const z of L){
-    const [kl, nazwa] = ETYK[z.rodzaj]; const klucz = z.rodzaj==='propozycja' ? 'p:'+z.msg_id+':'+z.idx : 'z:'+z.id;
+    const [kl, nazwa] = ETYK[z.rodzaj]||['prop',z.rodzaj]; const klucz = z.rodzaj+'|'+z.id;
     h += '<div class="hk-el '+kl+'" data-k="'+klucz+'"><h4><span class="hk-etyk '+kl+'">'+nazwa+'</span>'+esc(z.tytul)+'</h4>'
       + '<div class="meta">'+esc(z.kiedy)+(z.kto?' · '+esc(z.kto):'')+(z.priorytet&&z.priorytet!=='sredni'?' · priorytet: '+esc(z.priorytet):'')+'</div>'
       + (z.opis?'<div>'+esc(z.opis).replace(/\n/g,'<br>')+'</div>':'')
@@ -83,18 +97,44 @@ function rysujZatw(){
       + ((z.zmiany||[]).length?'<ul>'+z.zmiany.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'')
       + '<textarea class="input" placeholder="'+(kamil?'Komentarz do decyzji (opcjonalnie) – AI go przeczyta':'Komentarz dla Kamila i AI')+'"></textarea>'
       + '<div class="przyc">'+(kamil?'<button class="btn" data-d="tak">✔ Akceptuję</button><button class="btn bt2" data-d="nie">✘ Odrzucam</button>':'')
-      + '<button class="btn bt2" data-d="kom">Wyślij sam komentarz do czatu</button></div></div>';
+      + '<button class="btn bt2" data-d="kom">Zapisz sam komentarz (do Ustaleń)</button></div></div>';
   }
   $h('hkTresc').innerHTML = h;
 }
 async function decyzja(el, d){
-  const k = el.dataset.k, kom = el.querySelector('textarea').value.trim(), z = (D.do_zatwierdzenia||[]).find(x=>(x.rodzaj==='propozycja'?'p:'+x.msg_id+':'+x.idx:'z:'+x.id)===k);
-  if(d==='kom'){ if(!kom) return alert('Wpisz komentarz.'); await apiPost(API,{akcja:'wyslij', tresc:'W sprawie „'+z.tytul+'”: '+kom}); return; }
-  if(k.startsWith('p:')){
-    const [,msg,idx] = k.split(':').map(Number);
-    await apiPost(API,{akcja: d==='tak'?'zatwierdz':'odrzuc', msg_id:msg, idx});
-    if(kom) await apiPost(API,{akcja:'wyslij', tresc:(d==='tak'?'Zatwierdziłem':'Odrzuciłem')+' „'+z.tytul+'”: '+kom});
-  } else await apiPost(API,{akcja:'zlecenie_decyzja', id:Number(k.slice(2)), decyzja:d, komentarz:kom});
+  const k = el.dataset.k, kom = el.querySelector('textarea').value.trim(), z = (D.do_zatwierdzenia||[]).find(x=>x.rodzaj+'|'+x.id===k);
+  if(d==='kom'){ if(!kom) return alert('Wpisz komentarz.'); await apiPost(API,{akcja:'ustalenie_dodaj', tresc:'W sprawie „'+z.tytul+'”: '+kom}); alert('Zapisano w Ustaleniach – zobaczy to Kamil i każdy Claude.'); return; }
+  await apiPost(API,{akcja:'decyzja', rodzaj:z.rodzaj, id:String(z.id), decyzja:d, komentarz:kom});
+}
+
+// ── dziennik zmian ──
+async function rysujDziennik(){
+  const q = new URLSearchParams({akcja:'dziennik'}); for(const k in DZ) if(DZ[k]) q.set(k, DZ[k]);
+  $h('hkTresc').innerHTML = '<div class="hk-muted">Ładowanie…</div>';
+  let r; try{ r = await apiGet(API+'?'+q); }catch(e){ $h('hkTresc').textContent = blad(e); return; }
+  let h = '<div class="hk-muted">Ślad wszystkich zmian: kto, kiedy, skąd i co. Pomyłkę cofniesz przyciskiem.</div><div class="hk-fil">'
+    + '<select class="input" data-f="kto"><option value="">Wszyscy</option>'+r.osoby.map(o=>'<option value="'+o.id+'"'+(String(o.id)===DZ.kto?' selected':'')+'>'+esc(o.imie)+'</option>').join('')+'</select>'
+    + '<select class="input" data-f="zrodlo"><option value="">Każde źródło</option>'+Object.entries(r.zrodla).map(([k,v])=>'<option value="'+k+'"'+(k===DZ.zrodlo?' selected':'')+'>'+esc(v)+'</option>').join('')+'</select>'
+    + '<input class="input" type="date" data-f="dzien" value="'+esc(DZ.dzien)+'"><input class="input" data-f="zlecenie" placeholder="Nr zlecenia" value="'+esc(DZ.zlecenie)+'" style="max-width:120px"></div>';
+  if(!r.zmiany.length) h += '<div class="hk-el">Brak zmian dla tych filtrów.</div>';
+  for(const z of r.zmiany) h += '<div class="hk-wpis'+(z.cofnieto?' cof':'')+'"><div class="gl"><b>'+esc(z.kiedy.slice(8,10)+'.'+z.kiedy.slice(5,7)+' '+z.kiedy.slice(11))+'</b><span>'+esc(z.kto)+'</span><span class="zr '+esc(z.zrodlo)+'">'+esc(z.zrodlo_nazwa)+'</span>'
+    + '<span>'+esc(z.opis)+'</span>'+(z.mozna_cofnac?'<button class="btn bt2 cofnij" data-cof="'+z.id+'">Cofnij</button>':'')+'</div>'
+    + (z.cofnieto?'<div class="hk-muted">↶ cofnięte '+esc(z.cofnieto)+' – '+esc(z.cofnal)+'</div>':'')
+    + (z.zmiany.length?'<details'+(z.zmiany.length<=3?' open':'')+'><summary>'+z.zmiany.length+' '+(z.zmiany.length===1?'zmiana':'zmian')+'</summary><ul>'+z.zmiany.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul></details>':'')+'</div>';
+  $h('hkTresc').innerHTML = h;
+}
+$h('hkTresc').addEventListener('change', e=>{ const f = e.target.closest('[data-f]'); if(!f) return; DZ[f.dataset.f] = f.value.trim(); rysujDziennik(); });
+
+// ── ustalenia ──
+async function rysujUstalenia(){
+  $h('hkTresc').innerHTML = '<div class="hk-muted">Ładowanie…</div>';
+  let r; try{ r = await apiGet(API+'?akcja=ustalenia'); }catch(e){ $h('hkTresc').textContent = blad(e); return; }
+  let h = '<div class="hk-muted">Wspólna pamięć: decyzje Kamila i Daniela z ich czatów Claude. Każdy Claude czyta tę listę na początku rozmowy. Nowsze ustalenie ma pierwszeństwo.</div>'
+    + '<div class="hk-el"><textarea class="input" id="hkNoweUst" placeholder="Nowe ustalenie – krótko: co, kogo dotyczy, od kiedy (np. „Od 04.01 Genek tylko stolarnia”)"></textarea><div class="przyc"><input class="input" id="hkUstZam" placeholder="Nr zlecenia (opcjonalnie)" style="max-width:200px"><button class="btn" data-ustdodaj="1">Zapisz ustalenie</button></div></div>';
+  if(!r.ustalenia.length) h += '<div class="hk-el">Brak ustaleń.</div>';
+  for(const u of r.ustalenia) h += '<div class="hk-wpis"><div class="hk-ust"><div class="t">'+esc(u.tresc).replace(/\n/g,'<br>')+'<div class="hk-muted">'+esc(u.kiedy)+' · '+esc(u.autor)+(u.zamowienie_id?' · '+esc(u.klient)+' (zlecenie '+u.zamowienie_id+')':'')+'</div></div>'
+    + '<button class="btn bt2 cofnij" data-ustnie="'+u.id+'" title="Oznacz jako nieaktualne">Nieaktualne</button></div></div>';
+  $h('hkTresc').innerHTML = h;
 }
 
 // ── pytania od AI ──
@@ -137,6 +177,9 @@ $h('hkTresc').addEventListener('click', async e=>{
   const b = e.target.closest('button'); if(!b) return;
   const el = b.closest('.hk-el'); $h('err').textContent='';
   try{
+    if(b.dataset.cof){ if(!confirm('Cofnąć tę zmianę?')) return; b.disabled=true; const r = await apiPost(API,{akcja:'dziennik_cofnij', id:Number(b.dataset.cof)}); if(r.pominiete&&r.pominiete.length) alert('Pominięto (zmienione później): '+r.pominiete.length); return rysujDziennik(); }
+    if(b.dataset.ustdodaj){ const t=$h('hkNoweUst').value.trim(); if(!t) return alert('Wpisz ustalenie.'); b.disabled=true; await apiPost(API,{akcja:'ustalenie_dodaj', tresc:t, zamowienie_id:Number($h('hkUstZam').value)||0}); return rysujUstalenia(); }
+    if(b.dataset.ustnie){ if(!confirm('Oznaczyć jako nieaktualne?')) return; await apiPost(API,{akcja:'ustalenie_nieaktualne', id:Number(b.dataset.ustnie)}); return rysujUstalenia(); }
     if(el && el.dataset.k && b.dataset.d){
       if(b.dataset.d==='nie' && !confirm('Odrzucić?')) return;
       b.disabled = true; await decyzja(el, b.dataset.d);
