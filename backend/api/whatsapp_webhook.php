@@ -28,6 +28,8 @@ try {
   wa_schemat($pdo);
   wa_odbierz($pdo, $j);
   http_response_code(200); echo 'ok';
+  // odpowiedź dla Meta już poszła – teraz „przeczytane” i „pisze…” u nadawcy
+  if (!empty($GLOBALS['wa_do_potwierdzenia'])) { if (function_exists('fastcgi_finish_request')) fastcgi_finish_request(); wa_potwierdz_odbior($GLOBALS['wa_do_potwierdzenia']); }
 } catch (Throwable $e) {
   error_log('[panel] whatsapp webhook: ' . $e->getMessage());
   http_response_code(500);   // Meta ponowi wysyłkę

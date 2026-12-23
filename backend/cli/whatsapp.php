@@ -21,7 +21,10 @@ $waba = (string)envv('WHATSAPP_WABA_ID', '2382278412313388');
 
 try {
   if (envv('WHATSAPP_TOKEN', '') === '') { if ($tryb !== 'przetworz') $log('brak tokenu WhatsApp'); exit(0); }
-  if ($tryb === 'przetworz') wa_przebieg($pdo, $log);
+  if ($tryb === 'przetworz') {   // cron co minutę, a w środku sprawdzanie co 10 s – odpowiedź po ~30–60 s zamiast kilku minut
+    $start = time();
+    do { wa_przebieg($pdo, $log); if (time() - $start > 48) break; sleep(10); } while (time() - $start < 50);
+  }
   elseif ($tryb === 'przypomnij') wa_przypomnij($pdo, $log, !empty($opcje['proba']));
   elseif ($tryb === 'szablony') {
     $istn = array_map(fn($t) => $t['name'] . '/' . $t['language'], wa_api('GET', "/{$waba}/message_templates?fields=name,language,status&limit=100")['data'] ?? []);

@@ -9,8 +9,8 @@
 require_once __DIR__ . '/harmonogram.php';
 
 const WA_API = 'https://graph.facebook.com/v23.0';
-const WA_CISZA_MIN = 2;          // po ilu minutach ciszy wiadomości montera idą do AI
-const WA_MAKS_CZEKANIA_MIN = 12; // a najpóźniej po tylu od pierwszej
+const WA_CISZA_MIN = 0.5;        // po ilu minutach ciszy wiadomości montera idą do AI (30 s – Kamil 23.12: odpowiedź ma być szybko)
+const WA_MAKS_CZEKANIA_MIN = 3;  // a najpóźniej po tylu od pierwszej
 const WA_ZDJEC_DO_AI = 4;
 const WA_JEZYKI = ['pl' => 'polski', 'uk' => 'ukraiński', 'en' => 'angielski', 'ru' => 'rosyjski', 'be' => 'białoruski', 'ka' => 'gruziński'];
 const WA_DOROBIENIE_STAN = ['nowe' => 'nowe', 'przeniesione' => 'w Poprawkach zlecenia', 'zrobione' => 'zrobione', 'odrzucone' => 'odrzucone'];
@@ -104,6 +104,14 @@ function wa_numer(PDO $pdo, string $tel): ?array {
 function wa_nazwa_numeru(?array $n, string $tel): string { return $n ? (($n['full_name'] ?? '') ?: ($n['nazwa'] ?: wa_tel_ladnie($tel))) : wa_tel_ladnie($tel); }
 
 /** Zapis treści z webhooka Meta. Zwraca liczbę nowych wiadomości. */
+/** Od razu po odebraniu: niebieskie ptaszki + „pisze…” u nadawcy (do 25 s albo do naszej odpowiedzi). Najlepiej się da – błąd nie przeszkadza. */
+function wa_potwierdz_odbior(array $wamidy): void {
+  foreach (array_slice(array_unique($wamidy), -3) as $id) {
+    try { wa_api('POST', '/' . wa_telefon_id() . '/messages', ['messaging_product' => 'whatsapp', 'status' => 'read', 'message_id' => $id, 'typing_indicator' => ['type' => 'text']]); }
+    catch (Throwable $e) { error_log('[panel] whatsapp potwierdzenie: ' . $e->getMessage()); }
+  }
+}
+$GLOBALS['wa_do_potwierdzenia'] = [];
 function wa_odbierz(PDO $pdo, array $j): int {
   $nowe = 0;
   foreach ((array)($j['entry'] ?? []) as $e) foreach ((array)($e['changes'] ?? []) as $c) {
@@ -129,6 +137,7 @@ function wa_odbierz(PDO $pdo, array $j): int {
       $st = $pdo->prepare("INSERT IGNORE INTO wa_wiadomosci(wamid,kierunek,telefon,nazwa_wa,typ,tekst,media_id,mime,stan,kiedy,utworzono) VALUES(?,'in',?,?,?,?,?,?,?,FROM_UNIXTIME(?),NOW())");
       $st->execute([(string)$m['id'], $tel, $imiona[(string)($m['from'] ?? '')] ?? null, $typ, $tekst, $media, $mime, $stan, (int)($m['timestamp'] ?? time())]);
       $nowe += $st->rowCount();
+      if ($st->rowCount() && $stan !== 'nieznany') $GLOBALS['wa_do_potwierdzenia'][] = (string)$m['id'];
     }
     foreach ((array)($v['statuses'] ?? []) as $s) {   // potwierdzenia: wysłana → dostarczona → przeczytana / błąd
       $map = ['delivered' => 'dostarczona', 'read' => 'przeczytana', 'failed' => 'niewyslana'];
@@ -276,8 +285,31 @@ function wa_zapisz_produkcje(PDO $pdo, array $prod, string $autor): array {
   return $o;
 }
 /** Paczka nowych wiadomości jednego montera → raport(y), odpowiedź, pytanie do biura. */
+/** Kamil i Daniel (HARMONOGRAM_UZYTKOWNICY) piszą na WhatsApp jak w czacie Harmonogramu AI – pełny dostęp do zleceń, dostaw z maili i grafiku.
+ *  Wiadomość zaczynająca się od „raport” idzie jak od montera (do testów). */
+function wa_czy_czat(?array $n, array $wiad): bool {
+  if (!$n || !(int)$n['user_id']) return false;
+  if (!in_array((int)$n['user_id'], array_map('intval', explode(',', (string)envv('HARMONOGRAM_UZYTKOWNICY', '1,2'))), true)) return false;
+  $pierwsza = trim((string)($wiad[0]['transkrypcja'] ?? $wiad[0]['tekst'] ?? ''));
+  return !preg_match('/^raport\b/iu', $pierwsza);
+}
+function wa_przez_czat(PDO $pdo, string $tel, array $n, array $wiad): array {
+  $user = harm_uzytkownik($pdo, (int)$n['user_id']);
+  $t = implode("\n", array_filter(array_map(fn($w) => match ($w['typ']) { 'audio' => (string)$w['transkrypcja'], 'image' => '[zdjęcie' . ($w['tekst'] ? ': ' . $w['tekst'] : '') . ' – zdjęcia z WhatsApp widać w panelu]', default => (string)$w['tekst'] }, $wiad)));
+  $pdo->prepare("INSERT INTO harm_czat(user_id,autor,rola,tresc,utworzono) VALUES(?,?,'user',?,NOW())")->execute([(int)$user['id'], $user['full_name'], "(WhatsApp) " . $t]);
+  $id = harm_odpowiedz($pdo, $user);
+  $r = $pdo->query('SELECT tresc, akcje_json FROM harm_czat WHERE id=' . $id)->fetch(PDO::FETCH_ASSOC);
+  $odp = preg_replace(['/\*\*(.+?)\*\*/u', '/^#+\s*/mu', '/^\|.*\|$/mu'], ['*$1*', '', ''], (string)$r['tresc']);   // WhatsApp: *pogrubienie*, bez tabel
+  $odp = trim(preg_replace("/\n{3,}/", "\n\n", $odp));
+  if (mb_strlen($odp) > 3500) $odp = mb_substr($odp, 0, 3400) . "…\n\n(dalej w panelu)";
+  if (!empty($r['akcje_json'])) $odp .= "\n\n👉 Propozycje do zatwierdzenia: https://panel.smartmeble.pl/frontend/harmonogram_ai.html";
+  $pdo->prepare('UPDATE wa_wiadomosci SET stan=? WHERE id IN (' . implode(',', array_map(fn($w) => (int)$w['id'], $wiad)) . ')')->execute(['przetworzona']);
+  wa_wyslij_tekst($pdo, $tel, $odp, 'AI');
+  return ['raporty' => [], 'odpowiedz' => $odp, 'do_biura' => null];
+}
 function wa_przetworz_paczke(PDO $pdo, string $tel, array $wiad): array {
   $n = wa_numer($pdo, $tel);
+  if (wa_czy_czat($n, $wiad)) return wa_przez_czat($pdo, $tel, $n, $wiad);
   $tresc = [['type' => 'text', 'text' => wa_kontekst($pdo, $n, $tel) . "\nNOWE WIADOMOŚCI MONTERA:"]];
   $zdjec = 0;
   foreach ($wiad as $w) {
