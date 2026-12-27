@@ -576,9 +576,39 @@ function przeb_analizuj_umowe(PDO $pdo, int $oid, ?array $u, ?array $fileIds = n
   return ['id' => $aid, 'wynik' => $w, 'usd' => round($usd, 4)];
 }
 /** Rozpiska technologa (plik z Corpusa / tekst) → lista materiałów zlecenia. */
-function przeb_wczytaj_rozpiske(PDO $pdo, int $oid, array $u, string $tekst, array $fileIds): array {
+/** Zapis pliku do plików zlecenia (jak upload_file.php: _private_files/orders_public/<id>/), zwraca id order_files. */
+function przeb_plik_zapisz(PDO $pdo, int $oid, string $nazwa, string $dane, int $uid): int {
+  $st = $pdo->prepare('SELECT id, storage_path FROM order_files WHERE order_id=? AND size_bytes=?'); $st->execute([$oid, strlen($dane)]);   // ten sam plik drugi raz – bez kopii
+  foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $f) { $p = api_resolve_storage_path((string)$f['storage_path']); if ($p !== '' && hash_file('sha256', $p) === hash('sha256', $dane)) return (int)$f['id']; }
+  $dir = api_private_files_base() . '/' . api_scope_dir('public') . '/' . $oid;
+  if (!is_dir($dir) && !@mkdir($dir, 0775, true)) throw new PrzebBlad('Nie mogę zapisać pliku na serwerze.');
+  $f = preg_replace('/[^a-zA-Z0-9._-]+/', '_', basename($nazwa)) ?: 'plik.bin';
+  $baza = pathinfo($f, PATHINFO_FILENAME); $ext = pathinfo($f, PATHINFO_EXTENSION); $i = 1;
+  while (is_file("$dir/$f")) $f = $baza . '_' . (++$i) . ($ext !== '' ? ".$ext" : '');
+  if (file_put_contents("$dir/$f", $dane) === false) throw new PrzebBlad('Nie mogę zapisać pliku na serwerze.');
+  $mime = ['xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'xls' => 'application/vnd.ms-excel', 'csv' => 'text/csv', 'pdf' => 'application/pdf', 'txt' => 'text/plain'][strtolower($ext)] ?? 'application/octet-stream';
+  $pdo->prepare('INSERT INTO order_files (order_id, filename, storage_path, mime_type, size_bytes, uploaded_by) VALUES (?,?,?,?,?,?)')->execute([$oid, $f, "$dir/$f", $mime, strlen($dane), $uid ?: null]);
+  return (int)$pdo->lastInsertId();
+}
+/** Maile technologów (adresy użytkowników PRZEB_TECHNOLODZY + stolarz@) z listą/arkuszami → pliki zlecenia + pozycje materiałów. */
+function przeb_mail_technologa(PDO $pdo, int $oid, array $m): ?array {
+  $adr = ['stolarz@smartmeble.pl'];
+  $ids = array_filter(array_map('intval', explode(',', (string)envv('PRZEB_TECHNOLODZY', '4,6'))));
+  if ($ids) foreach ($pdo->query('SELECT id, LOWER(email) e FROM users WHERE id IN (' . implode(',', $ids) . ')')->fetchAll(PDO::FETCH_ASSOC) as $x) if ($x['e']) $adr[] = $x['e'];
+  if (!preg_match('/[\w.+-]+@[\w.-]+/', mb_strtolower($m['od']), $e) || !in_array($e[0], $adr, true)) return null;
+  $st = $pdo->prepare('SELECT id, full_name FROM users WHERE LOWER(email)=? LIMIT 1'); $st->execute([$e[0]]); $u = $st->fetch(PDO::FETCH_ASSOC) ?: ['id' => 6, 'full_name' => 'Technolog'];
+  $pliki = [];
+  foreach ((array)($m['pliki'] ?? []) as $p) $pliki[] = przeb_plik_zapisz($pdo, $oid, $p['nazwa'], $p['dane'], (int)$u['id']);
+  $tekst = "Mail technologa do działu zamówień ({$m['data']}), temat: {$m['temat']}\n" . mb_substr((string)$m['tekst'], 0, 20000);
+  if (!$pliki && mb_strlen(trim((string)$m['tekst'])) < 40) return null;
+  return przeb_wczytaj_rozpiske($pdo, $oid, ['id' => (int)$u['id'], 'full_name' => $u['full_name'] . ' (mail)'], $tekst, $pliki, false, 'mail');
+}
+function przeb_wczytaj_rozpiske(PDO $pdo, int $oid, array $u, string $tekst, array $fileIds, bool $zastap = false, string $zrodlo = 'rozpiska'): array {
   $z = przeb_zamowienie($pdo, $oid);
   [$bloki, $uzyte] = przeb_pliki_bloki($pdo, $fileIds, $oid);
+  if ($zastap) $pdo->prepare("DELETE FROM przeb_materialy WHERE order_id=? AND szkic=0 AND zrodlo IN ('rozpiska','mail') AND stan='do_zamowienia' AND dostawa_id IS NULL")->execute([$oid]);
+  $jest = $pdo->prepare("SELECT nazwa, ilosc FROM przeb_materialy WHERE order_id=? AND szkic=0 AND stan<>'anulowane'"); $jest->execute([$oid]); $jest = $jest->fetchAll(PDO::FETCH_ASSOC);
+  if ($jest) $bloki[] = ['type' => 'text', 'text' => "NA LIŚCIE ZLECENIA JUŻ SĄ (nie dodawaj ich ponownie – zwróć tylko pozycje, których brakuje; gdy wszystko już jest, zwróć pustą listę):\n" . implode("\n", array_map(fn($x) => '- ' . $x['nazwa'] . ($x['ilosc'] ? ' – ' . $x['ilosc'] : ''), $jest))];
   if (trim($tekst) !== '') $bloki[] = ['type' => 'text', 'text' => "Wklejona rozpiska:\n" . mb_substr($tekst, 0, 120000)];
   if (!$bloki) throw new PrzebBlad('Wklej rozpiskę albo wybierz plik.');
   $sys = "Jesteś technologiem w stolarni. Z rozpiski (eksport z programu Corpus, lista formatek, tabela, notatka) zrób listę rzeczy DO ZAMÓWIENIA dla działu zamówień. "
@@ -593,8 +623,8 @@ function przeb_wczytaj_rozpiske(PDO $pdo, int $oid, array $u, string $tekst, arr
   if (!is_array($w)) throw new PrzebBlad('AI nie odczytało rozpiski.');
   $pdo->prepare('DELETE FROM przeb_materialy WHERE order_id=? AND szkic=1')->execute([$oid]);
   $n = 0;
-  foreach ((array)$w['materialy'] as $m) { przeb_material_zapisz($pdo, $u, ['order_id' => $oid, 'nazwa' => $m['nazwa'], 'rodzaj' => $m['rodzaj'], 'ilosc' => $m['ilosc'], 'uwagi' => $m['uwagi'], 'zrodlo' => 'rozpiska']); $n++; }
-  harm_zmiana_zapisz($pdo, $u, 'panel', 'materialy', "Wczytano rozpiskę: $n pozycji do zamówienia" . ($uzyte ? ' (z pliku ' . implode(', ', array_column($uzyte, 'nazwa')) . ')' : ''), [], null, null, [$oid]);
+  foreach ((array)$w['materialy'] as $m) { przeb_material_zapisz($pdo, $u, ['order_id' => $oid, 'nazwa' => $m['nazwa'], 'rodzaj' => $m['rodzaj'], 'ilosc' => $m['ilosc'], 'uwagi' => $m['uwagi'], 'zrodlo' => $zrodlo]); $n++; }
+  harm_zmiana_zapisz($pdo, $u, $zrodlo === 'mail' ? 'poczta' : 'panel', 'materialy', ($zrodlo === 'mail' ? 'Rozpiska z maila technologa' : 'Wczytano rozpiskę') . ": $n pozycji do zamówienia" . ($uzyte ? ' (z pliku ' . implode(', ', array_column($uzyte, 'nazwa')) . ')' : ''), [], null, null, [$oid]);
   return ['dodano' => $n];
 }
 

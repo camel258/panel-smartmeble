@@ -12,7 +12,7 @@ $rola = acc_role_name($pdo, $me);
 $admin = acc_is_admin($me); $tech = acc_is_external_technologist($pdo, $me); $biuro = str_contains($rola, 'biuro');
 if (!$admin && !$tech && !$biuro) json_err('forbidden', 403, ['details' => 'Przebieg zleceń jest dla biura, technologów i kierownictwa.']);
 $post = ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST';
-$body = $post ? (json_decode((string)file_get_contents('php://input'), true) ?: []) : [];
+$body = $post ? (str_starts_with(strtolower((string)($_SERVER['CONTENT_TYPE'] ?? '')), 'multipart/form-data') ? $_POST : (json_decode((string)file_get_contents('php://input'), true) ?: [])) : [];   // pliki (wgraj_rozpiske) idą jako multipart
 $akcja = (string)($_GET['akcja'] ?? ($body['akcja'] ?? ''));
 $zl = function (int $oid) use ($pdo, $me) { if (!acc_can_order($pdo, $me, $oid)) json_err('forbidden', 403, ['details' => 'Brak dostępu do tego zlecenia.']); return $oid; };
 $tylkoKierownictwo = function () use ($admin, $biuro) { if (!$admin && !$biuro) json_err('forbidden', 403, ['details' => 'Tylko biuro i kierownictwo.']); };
@@ -109,6 +109,18 @@ try {
     json_ok(['ok' => true]);
   }
   if ($akcja === 'analizuj_umowe') { $oid = $zl($oidB); @set_time_limit(300); json_ok(przeb_analizuj_umowe($pdo, $oid, $me, array_map('intval', (array)($body['pliki'] ?? [])) ?: null)); }
+  if ($akcja === 'wgraj_rozpiske') {   // technolog: plik(i) z Corpusa z komputera → pliki zlecenia → lista materiałów
+    $oid = $zl((int)($body['order_id'] ?? 0)); @set_time_limit(300);
+    $ids = array_map('intval', array_filter(explode(',', (string)($body['pliki'] ?? ''))));
+    $F = $_FILES['nowe'] ?? null;
+    if ($F && is_array($F['name'])) foreach ($F['name'] as $i => $n) {
+      if ((int)$F['error'][$i] !== UPLOAD_ERR_OK) json_err('bad_request', 422, ['details' => "Plik $n nie dotarł – spróbuj jeszcze raz."]);
+      if (!preg_match('/\.(xlsx|xls|xml|csv|pdf|txt)$/i', $n)) json_err('bad_request', 422, ['details' => "Plik $n: obsługiwane są pliki Excel (.xls, .xlsx), CSV, PDF i TXT."]);
+      if ((int)$F['size'][$i] > 25 * 1024 * 1024) json_err('bad_request', 422, ['details' => "Plik $n jest za duży (maks. 25 MB)."]);
+      $ids[] = przeb_plik_zapisz($pdo, $oid, $n, (string)file_get_contents($F['tmp_name'][$i]), (int)$me['id']);
+    }
+    json_ok(przeb_wczytaj_rozpiske($pdo, $oid, $me, (string)($body['tekst'] ?? ''), $ids, !empty($body['zastap'])));
+  }
   if ($akcja === 'wczytaj_rozpiske') { $oid = $zl($oidB); @set_time_limit(300); json_ok(przeb_wczytaj_rozpiske($pdo, $oid, $me, (string)($body['tekst'] ?? ''), array_map('intval', (array)($body['pliki'] ?? [])))); }
   if ($akcja === 'pytanie_odpowiedz') {
     $st = $pdo->prepare('SELECT order_id FROM przeb_pytania WHERE id=?'); $st->execute([(int)($body['id'] ?? 0)]); $zl((int)$st->fetchColumn());

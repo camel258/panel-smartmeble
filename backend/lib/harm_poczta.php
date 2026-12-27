@@ -84,7 +84,7 @@ function harm_mime_param(string $v, string $p): string {
 }
 /** Zwraca ['tekst' => …, 'html' => …, 'zalaczniki' => [nazwy]]. */
 function harm_mime_czesci(string $raw, int $glebokosc = 0): array {
-  $o = ['tekst' => '', 'html' => '', 'zalaczniki' => []];
+  $o = ['tekst' => '', 'html' => '', 'zalaczniki' => [], 'pliki' => []];   // pliki: arkusze (rozpiski technologów) z treścią
   $poz = strpos($raw, "\r\n\r\n"); if ($poz === false) { $raw = str_replace("\n", "\r\n", str_replace("\r\n", "\n", $raw)); $poz = strpos($raw, "\r\n\r\n"); }
   if ($poz === false) return $o;
   $h = harm_mime_naglowki(substr($raw, 0, $poz)); $cialo = substr($raw, $poz + 4);
@@ -95,12 +95,16 @@ function harm_mime_czesci(string $raw, int $glebokosc = 0): array {
     foreach (array_slice(explode('--' . $b, $cialo), 1) as $cz) {
       if (str_starts_with($cz, '--')) break;
       $r = harm_mime_czesci(preg_replace('/^[^\n]*\n/', '', $cz, 1), $glebokosc + 1);   // reszta linii granicy
-      $o['tekst'] .= $r['tekst']; $o['html'] .= $r['html']; $o['zalaczniki'] = array_merge($o['zalaczniki'], $r['zalaczniki']);
+      $o['tekst'] .= $r['tekst']; $o['html'] .= $r['html']; $o['zalaczniki'] = array_merge($o['zalaczniki'], $r['zalaczniki']); $o['pliki'] = array_merge($o['pliki'], $r['pliki']);
     }
     return $o;
   }
-  if (str_starts_with($ct, 'message/rfc822') && $glebokosc < 6) { $r = harm_mime_czesci($cialo, $glebokosc + 1); $o['tekst'] = "\n--- przekazana wiadomość ---\n" . $r['tekst']; $o['html'] = $r['html']; $o['zalaczniki'] = $r['zalaczniki']; return $o; }
-  if ($nazwa !== '' || (!str_starts_with($ct, 'text/plain') && !str_starts_with($ct, 'text/html'))) { if ($nazwa !== '') $o['zalaczniki'][] = $nazwa; return $o; }
+  if (str_starts_with($ct, 'message/rfc822') && $glebokosc < 6) { $r = harm_mime_czesci($cialo, $glebokosc + 1); $o['tekst'] = "\n--- przekazana wiadomość ---\n" . $r['tekst']; $o['html'] = $r['html']; $o['zalaczniki'] = $r['zalaczniki']; $o['pliki'] = $r['pliki']; return $o; }
+  if ($nazwa !== '' || (!str_starts_with($ct, 'text/plain') && !str_starts_with($ct, 'text/html'))) {
+    if ($nazwa !== '') $o['zalaczniki'][] = $nazwa;
+    if (preg_match('/\.(xlsx|xls|csv)$/i', $nazwa) && strlen($cialo) < 14 * 1024 * 1024) { $d = $cte === 'base64' ? (base64_decode(preg_replace('/\s+/', '', $cialo)) ?: '') : $cialo; if ($d !== '') $o['pliki'][] = ['nazwa' => $nazwa, 'dane' => $d]; }
+    return $o;
+  }
   if ($cte === 'base64') $cialo = base64_decode(preg_replace('/\s+/', '', $cialo)) ?: '';
   elseif ($cte === 'quoted-printable') $cialo = quoted_printable_decode($cialo);
   $cs = harm_mime_param($h['content-type'] ?? '', 'charset') ?: 'UTF-8';
@@ -121,7 +125,7 @@ function harm_mail_parsuj(string $raw): array {
   $tekst = preg_replace("/[ \t]+/", ' ', preg_replace("/\n{3,}/", "\n\n", str_replace("\r", '', $tekst)));
   $data = strtotime((string)($h['date'] ?? '')) ?: time();
   return ['message_id' => trim((string)($h['message-id'] ?? ''), " <>\t"), 'od' => harm_mime_dekoduj_nagl((string)($h['from'] ?? '')), 'do' => harm_mime_dekoduj_nagl((string)($h['to'] ?? '')),
-    'temat' => harm_mime_dekoduj_nagl((string)($h['subject'] ?? '')), 'data' => date('Y-m-d H:i:s', $data), 'tekst' => trim($tekst), 'zalaczniki' => array_values(array_unique($cz['zalaczniki'])),
+    'temat' => harm_mime_dekoduj_nagl((string)($h['subject'] ?? '')), 'data' => date('Y-m-d H:i:s', $data), 'tekst' => trim($tekst), 'zalaczniki' => array_values(array_unique($cz['zalaczniki'])), 'pliki' => $cz['pliki'],
     // poczta masowa (newslettery, prośby o opinię) – pomijana bez wysyłania do AI (oszczędność)
     'masowy' => isset($h['list-unsubscribe']) || preg_match('/^(bulk|list|junk)$/i', trim((string)($h['precedence'] ?? ''))) || preg_match('/(no-?reply|newsletter|mailing)@/i', (string)($h['from'] ?? ''))];
 }
@@ -237,6 +241,11 @@ function harm_poczta_mail(PDO $pdo, HarmImap $im, string $folder, int $uid, arra
   $pdo->prepare('INSERT INTO harm_dostawy(order_id,dostawca,co,typ,data_zamowienia,termin_dostawy,status,przypisanie,mail_id,utworzono) VALUES(?,?,?,?,?,?,?,?,?,NOW())')
     ->execute([$oid, mb_substr((string)$a['dostawca'], 0, 190) ?: null, mb_substr(implode('; ', (array)$a['pozycje']) ?: $a['streszczenie'], 0, 4000), $a['typ'], $dataZam, $termin, $status, $przyp, $mailId]);
   $dId = (int)$pdo->lastInsertId(); $stat['dostawy']++;
+  // mail technologa (Gienek/Rafał) do zamowienia@ przypisany do zlecenia → arkusze do plików zlecenia, lista do materiałów (Przebieg zleceń)
+  if ($oid && $przyp === 'pewne') {
+    try { require_once __DIR__ . '/przebieg.php'; $wcz = przeb_mail_technologa($pdo, (int)$oid, $m); if ($wcz) $stat['rozpiski'] = ($stat['rozpiski'] ?? 0) + 1; }
+    catch (Throwable $e) { error_log('[panel] rozpiska z maila ' . $mailId . ': ' . $e->getMessage()); }
+  }
   $opisMaila = '„' . mb_substr($m['temat'], 0, 120) . '” od ' . mb_substr($m['od'], 0, 80) . ' (' . date('d.m', strtotime($m['data'])) . ', folder ' . $folder . ')';
   if ($przyp === 'do_przypisania') {
     $stat['do_przypisania']++;

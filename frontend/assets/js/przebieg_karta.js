@@ -13,6 +13,11 @@ const API = 'przebieg.php';
 let D = null, otwarte = {};
 function blad(e){ let m=String(e&&e.message||e); try{ const j=JSON.parse(m); m=j.details||j.error||m; }catch(_){} return m; }
 async function post(b){ return apiPost(API, b); }
+// multipart (pliki z komputera) – ten sam token co apiPost
+async function wyslijPliki(fd){
+  const r = await fetch(API_BASE+API, {method:'POST', body:fd, headers: authHeaders()});
+  const t = await r.text(); if(!r.ok) throw new Error(t||('HTTP '+r.status)); return JSON.parse(t);
+}
 
 const css = document.createElement('style');
 css.textContent = `
@@ -75,13 +80,15 @@ function blokMaterialy(){
     + '<span class="pz-akc">'
     + (D.rozpiska_gotowa ? '<span class="pz-m">✔ rozpiska gotowa ('+E(D.rozpiska_kto||'')+', '+godz(D.rozpiska_gotowa)+')</span><button class="pz-btn" data-a="rozpiska0">Cofnij</button>'
                          : '<button class="pz-btn g" data-a="rozpiska1" title="Lista kompletna – pozycje idą do zamówienia (Dominika)">Rozpiska gotowa</button>')
-    + '<button class="pz-btn" data-a="form" data-f="pzWczytaj">Wczytaj rozpiskę (AI)</button><button class="pz-btn" data-a="form" data-f="pzDodaj">+ Pozycja</button></span></h4>';
+    + '<button class="pz-btn g" data-a="form" data-f="pzWczytaj">Wgraj plik z Corpusa</button><button class="pz-btn" data-a="form" data-f="pzDodaj">+ Pozycja</button></span></h4>';
   h += '<div class="pz-form'+(otwarte.pzDodaj?' on':'')+'" id="pzDodaj"><input type="text" id="pzNazwa" placeholder="Nazwa (np. Płyta Egger W1000 18 mm)" style="width:min(100%,320px)"> '
     + '<select id="pzRodzaj">'+Object.entries(S.rodzaje).map(([k,v])=>'<option value="'+k+'">'+E(v)+'</option>').join('')+'</select> '
     + '<input type="text" id="pzIlosc" placeholder="Ilość" style="width:90px"> <input type="text" id="pzDostawca" placeholder="Dostawca" style="width:140px"> <button class="pz-btn g" data-a="dodaj">Dodaj</button></div>';
-  h += '<div class="pz-form'+(otwarte.pzWczytaj?' on':'')+'" id="pzWczytaj"><div class="pz-m" style="margin-bottom:6px">Wybierz plik z rozpiską (eksport z Corpusa: Excel, CSV, PDF) albo wklej tekst. AI zsumuje formatki do listy zamówień (płyty w arkuszach, obrzeża, okucia, fronty). Szkic zostanie zastąpiony.</div>'
+  h += '<div class="pz-form'+(otwarte.pzWczytaj?' on':'')+'" id="pzWczytaj"><div class="pz-m" style="margin-bottom:6px">Wybierz plik(i) z Corpusa z komputera (raport okuć, lista formatek – Excel .xls/.xlsx, CSV, PDF) albo wklej listę. AI zsumuje formatki do listy zamówień (płyty w arkuszach, obrzeża, okucia, fronty). Pozycje, które już są na liście (np. z maila do zamowienia@), nie zostaną zdublowane.</div>'
+    + '<div style="margin-bottom:6px"><input type="file" id="pzNowe" multiple accept=".xls,.xlsx,.xml,.csv,.pdf,.txt"></div>'
+    + (D.pliki.length ? '<div class="pz-m">…albo wybierz plik już wgrany do zlecenia:</div>' : '')
     + '<div style="max-height:150px;overflow:auto;margin-bottom:6px">'+D.pliki.map(f=>'<label style="display:block;font-size:13px"><input type="checkbox" class="pzPlik" value="'+f.id+'"> '+E(f.nazwa)+' <span class="pz-m">'+E(f.kiedy)+'</span></label>').join('')+'</div>'
-    + '<textarea id="pzTekst" rows="3" style="width:100%" placeholder="…albo wklej rozpiskę"></textarea><div style="margin-top:6px"><button class="pz-btn g" data-a="wczytaj">Wczytaj</button> <span class="pz-m" id="pzWczInfo"></span></div></div>';
+    + '<textarea id="pzTekst" rows="3" style="width:100%" placeholder="…albo wklej rozpiskę"></textarea><label class="pz-m" style="display:block;margin-top:4px"><input type="checkbox" id="pzZastap"> Zastąp poprzednio wczytaną rozpiskę (pozycje jeszcze niezamówione) – gdy wgrywasz poprawiony plik</label><div style="margin-top:6px"><button class="pz-btn g" data-a="wczytaj">Wgraj i wczytaj</button> <span class="pz-m" id="pzWczInfo"></span></div></div>';
   if(szkic.length) h += '<div class="pz-szkic" style="padding:6px 8px;border-radius:8px;margin-bottom:6px;font-size:13px">Szkic AI z umowy ('+szkic.length+' poz.) – do sprawdzenia przez technologa. <button class="pz-btn" data-a="szkicok">Zatwierdź szkic jako listę</button></div>';
   if(!M.length) return h + '<div class="pz-m">Brak listy materiałów. Technolog: „Wczytaj rozpiskę (AI)” z pliku Corpusa albo „+ Pozycja”.</div></div>';
   h += '<div class="pz-sc"><table><thead><tr><th>Pozycja</th><th>Ilość</th><th>Dostawca</th><th>Stan</th><th>Termin dostawy</th><th>Mail</th><th></th></tr></thead><tbody>';
@@ -166,7 +173,10 @@ box.addEventListener('click', e=>{
   if(a==='rozpiska1'){ if(!confirm('Rozpiska gotowa? Lista materiałów trafi do zamówienia (Dominika), a szkic AI zostanie zatwierdzony.')) return; return rob(()=>post({akcja:'rozpiska_gotowa', order_id:oid, tak:1}), b); }
   if(a==='rozpiska0') return rob(()=>post({akcja:'rozpiska_gotowa', order_id:oid, tak:0}), b);
   if(a==='wczytaj'){ const pliki=[...box.querySelectorAll('.pzPlik:checked')].map(x=>Number(x.value)); document.getElementById('pzWczInfo').textContent='AI czyta rozpiskę – to potrwa do 1–2 minut…'; otwarte.pzWczytaj=false;
-    return rob(()=>post({akcja:'wczytaj_rozpiske', order_id:oid, pliki, tekst:document.getElementById('pzTekst').value}), b); }
+    const fd=new FormData(); fd.append('akcja','wgraj_rozpiske'); fd.append('order_id',oid); fd.append('pliki',pliki.join(',')); fd.append('tekst',document.getElementById('pzTekst').value); if(document.getElementById('pzZastap').checked) fd.append('zastap','1');
+    const nowe=document.getElementById('pzNowe').files; for(const f of nowe) fd.append('nowe[]',f,f.name);
+    if(!nowe.length && !pliki.length && !document.getElementById('pzTekst').value.trim()){ document.getElementById('pzWczInfo').textContent='Wybierz plik albo wklej listę.'; otwarte.pzWczytaj=true; return; }
+    return rob(()=>wyslijPliki(fd), b); }
   if(a==='analiza'){ b.textContent='AI czyta umowę (1–2 min)…'; return rob(()=>post({akcja:'analizuj_umowe', order_id:oid}), b); }
   if(a==='odp') return rob(()=>post({akcja:'pytanie_odpowiedz', id:Number(b.dataset.id), odpowiedz:document.getElementById('pzOdp'+b.dataset.id).value}), b);
   if(a==='zbedne') return rob(()=>post({akcja:'pytanie_odpowiedz', id:Number(b.dataset.id), zbedne:1}), b);
