@@ -445,30 +445,81 @@ function przeb_pliki_bloki(PDO $pdo, array $fileIds, int $oid, int $maksBajtow =
     $ext = strtolower(pathinfo($f['filename'], PATHINFO_EXTENSION)); $mime = (string)$f['mime_type'];
     if ($ext === 'pdf' || $mime === 'application/pdf') $bloki[] = ['type' => 'document', 'source' => ['type' => 'base64', 'media_type' => 'application/pdf', 'data' => base64_encode($raw)], 'title' => $f['filename']];
     elseif (in_array($ext, ['jpg', 'jpeg', 'png', 'webp'], true)) $bloki[] = ['type' => 'image', 'source' => ['type' => 'base64', 'media_type' => $ext === 'png' ? 'image/png' : ($ext === 'webp' ? 'image/webp' : 'image/jpeg'), 'data' => base64_encode($raw)]];
-    elseif ($ext === 'xlsx') $bloki[] = ['type' => 'text', 'text' => "Plik {$f['filename']} (arkusz):\n" . mb_substr(przeb_xlsx_tekst($p), 0, 120000)];
+    elseif (in_array($ext, ['xlsx', 'xls', 'xml'], true)) $bloki[] = ['type' => 'text', 'text' => "Plik {$f['filename']} (arkusz):\n" . mb_substr(przeb_xlsx_tekst($p), 0, 120000)];
     elseif (in_array($ext, ['csv', 'txt', 'md'], true)) $bloki[] = ['type' => 'text', 'text' => "Plik {$f['filename']}:\n" . mb_substr($raw, 0, 120000)];
     else continue;
     $uzyte[] = ['id' => (int)$f['id'], 'nazwa' => $f['filename']];
   }
   return [$bloki, $uzyte];
 }
-/** Prosty odczyt XLSX (wszystkie arkusze) do tekstu z tabulatorami. */
-function przeb_xlsx_tekst(string $plik): string {
-  $z = new ZipArchive(); if ($z->open($plik) !== true) return '';
+/** Arkusz → wiersze [kolumna(0..)] – XLSX oraz „XML Spreadsheet 2003” (tak Corpus zapisuje swoje .xls). Stare binarne .xls → wyjątek z podpowiedzią. */
+function przeb_arkusz_wiersze(string $plik): array {
+  $poczatek = (string)file_get_contents($plik, false, null, 0, 400);
+  $ark = [];
+  if (str_starts_with(ltrim($poczatek), '<?xml') && str_contains($poczatek . (string)file_get_contents($plik, false, null, 0, 3000), 'urn:schemas-microsoft-com:office:spreadsheet')) {
+    $sx = @simplexml_load_file($plik); if (!$sx) return [];
+    $ns = 'urn:schemas-microsoft-com:office:spreadsheet';
+    foreach ($sx->children($ns)->Worksheet as $ws) {
+      $w = []; $nazwa = (string)$ws->attributes($ns)['Name'];
+      foreach ($ws->children($ns)->Table->children($ns)->Row as $row) {
+        $kom = []; $k = 0;
+        foreach ($row->children($ns)->Cell as $c) { $idx = (int)$c->attributes($ns)['Index']; if ($idx) $k = $idx - 1; $kom[$k] = trim((string)$c->children($ns)->Data); $k++; }
+        $w[] = $kom;
+      }
+      $ark[$nazwa ?: 'arkusz'] = $w;
+    }
+    return $ark;
+  }
+  if (str_starts_with($poczatek, "\xD0\xCF\x11\xE0")) throw new PrzebBlad('To stary plik Excel (.xls zapisany w Excelu). Wyślij oryginalny plik z Corpusa albo zapisz go jako .xlsx.');
+  $z = new ZipArchive(); if ($z->open($plik) !== true) return [];
   $ss = [];
   if (($x = $z->getFromName('xl/sharedStrings.xml')) !== false) { $sx = @simplexml_load_string($x); if ($sx) foreach ($sx->si as $si) { $t = ''; if (isset($si->t)) $t = (string)$si->t; else foreach ($si->r as $rr) $t .= (string)$rr->t; $ss[] = $t; } }
-  $o = '';
   for ($i = 1; $i <= 20; $i++) {
     $x = $z->getFromName("xl/worksheets/sheet$i.xml"); if ($x === false) break;
     $sx = @simplexml_load_string($x); if (!$sx) continue;
-    $o .= "--- arkusz $i ---\n";
+    $w = [];
     foreach ($sx->sheetData->row as $row) {
       $kom = [];
-      foreach ($row->c as $c) { $v = (string)$c->v; if ((string)$c['t'] === 's') $v = $ss[(int)$v] ?? ''; elseif ((string)$c['t'] === 'inlineStr') $v = (string)$c->is->t; $kom[] = trim($v); }
-      if (array_filter($kom, fn($v) => $v !== '')) $o .= implode("\t", $kom) . "\n";
+      foreach ($row->c as $c) {
+        $v = (string)$c->v; if ((string)$c['t'] === 's') $v = $ss[(int)$v] ?? ''; elseif ((string)$c['t'] === 'inlineStr') $v = (string)$c->is->t;
+        $col = 0; if (preg_match('/^([A-Z]+)/', (string)$c['r'], $m)) foreach (str_split($m[1]) as $ch) $col = $col * 26 + ord($ch) - 64;
+        $kom[$col ? $col - 1 : count($kom)] = trim($v);
+      }
+      $w[] = $kom;
+    }
+    $ark["arkusz $i"] = $w;
+  }
+  $z->close(); return $ark;
+}
+/** Arkusz → tekst dla AI: bez pustych wierszy i „pustych pozycji” szablonów; dla listy formatek dopisuje podsumowanie wg materiału. */
+function przeb_xlsx_tekst(string $plik): string {
+  $o = '';
+  foreach (przeb_arkusz_wiersze($plik) as $nazwa => $w) {
+    $o .= "--- $nazwa ---\n"; $nag = null; $sum = [];
+    foreach ($w as $kom) {
+      if (!$kom) continue; ksort($kom); $pelne = array_filter($kom, fn($v) => $v !== '' && !preg_match('/^(\d+\.?|0|SMART|_?k?\.fmc)$/i', $v));
+      if (!$pelne) continue;
+      $o .= implode("\t", array_map(fn($v) => preg_match('/^-?\d+\.\d{4,}(E-?\d+)?$/', $v) ? (string)round((float)$v, 3) : $v, $kom)) . "\n";
+      // lista formatek (szablon zamówienia / Corpus): Materiał, Długość, Szerokość, Ilość, OKLEJANIE
+      $low = array_map(fn($v) => mb_strtolower($v), $kom);
+      if (!$nag && in_array('materiał', $low, true) && ($dl = array_search(true, array_map(fn($v) => str_starts_with($v, 'długość'), $low), true)) !== false) {
+        $nag = ['mat' => array_search('materiał', $low, true), 'dl' => $dl, 'sz' => array_search('szerokość', $low, true), 'il' => array_search(true, array_map(fn($v) => str_starts_with($v, 'ilość'), $low), true), 'obrz' => array_search('obrzeze', $low, true)];
+        $nag['okd'] = $dl + 1; $nag['oks'] = $nag['sz'] !== false ? $nag['sz'] + 1 : null; continue;
+      }
+      if ($nag && $nag['sz'] !== false && $nag['il'] !== false) {
+        $mat = $kom[$nag['mat']] ?? ''; $dl = (float)($kom[$nag['dl']] ?? 0); $sz = (float)($kom[$nag['sz']] ?? 0); $il = (float)($kom[$nag['il']] ?? 0);
+        if ($mat === '' || !$dl || !$sz || !$il) continue;
+        $sum[$mat]['szt'] = ($sum[$mat]['szt'] ?? 0) + $il; $sum[$mat]['m2'] = ($sum[$mat]['m2'] ?? 0) + $dl * $sz * $il / 1e6;
+        $mb = ((float)($kom[$nag['okd']] ?? 0) * $dl + (float)($kom[$nag['oks']] ?? 0) * $sz) * $il / 1000;
+        if ($mb) { $ob = ($nag['obrz'] !== false ? ($kom[$nag['obrz']] ?? '') : '') ?: $mat; $sum[$mat]['obrz'][$ob] = ($sum[$mat]['obrz'][$ob] ?? 0) + $mb; }
+      }
+    }
+    if ($sum) {
+      $o .= "PODSUMOWANIE (policzone przez panel z listy formatek):\n";
+      foreach ($sum as $mat => $x) $o .= "- $mat: {$x['szt']} formatek, " . round($x['m2'], 2) . " m² netto (≈ " . ceil($x['m2'] * 1.15 / 5.796) . " ark. 2800×2070 z zapasem 15%)" . (!empty($x['obrz']) ? '; obrzeże: ' . implode(', ', array_map(fn($k, $v) => "$k " . ceil($v * 1.1) . ' mb (z zapasem 10%)', array_keys($x['obrz']), $x['obrz'])) : '') . "\n";
     }
   }
-  $z->close(); return $o;
+  return $o;
 }
 function przeb_pliki_umowy(PDO $pdo, int $oid): array {
   $st = $pdo->prepare("SELECT id FROM order_files WHERE order_id=? AND (LOWER(filename) REGEXP 'umow|specyf|rys|projekt|wizual' ) AND LOWER(filename) REGEXP '\\\\.(pdf|jpe?g|png)$' ORDER BY id DESC LIMIT 8");
@@ -532,6 +583,8 @@ function przeb_wczytaj_rozpiske(PDO $pdo, int $oid, array $u, string $tekst, arr
   if (!$bloki) throw new PrzebBlad('Wklej rozpiskę albo wybierz plik.');
   $sys = "Jesteś technologiem w stolarni. Z rozpiski (eksport z programu Corpus, lista formatek, tabela, notatka) zrób listę rzeczy DO ZAMÓWIENIA dla działu zamówień. "
     . "Formatki zsumuj do materiałów: płyty wg dekoru i grubości (podaj liczbę arkuszy, jeśli da się policzyć z powierzchni przy arkuszu 2800×2070 mm z ok. 15% zapasu, inaczej m²), obrzeża wg koloru i szerokości (mb), fronty lakierowane (front_lak, MDF – liczba szt. i grubość), okucia i akcesoria wg modeli, blaty, uchwyty itd. "
+    . "Gdy plik ma PODSUMOWANIE policzone przez panel – bierz liczby z niego. Kilka plików może opisywać to samo (raport Corpusa i formularz zamówienia formatek u dostawcy) – nie dubluj, wybierz dokładniejsze źródło. "
+    . "Uwaga: Corpus dla frontów automatycznie podaje obrzeże 2 mm, w rzeczywistości stosujemy 1 mm – pisz obrzeże frontów jako 1 mm. Raport okuć z Corpusa nie zawsze jest kompletny – drobnicy (bolczyki, wkręty) nie wypisuj osobno, a gdy wklejona lista okuć (np. z maila technologa) różni się od Corpusa, ważniejsza jest lista technologa. "
     . "Nie dubluj pozycji. W uwagach krótko, skąd liczba. Po polsku.";
   $req = ['model' => HARM_MODEL, 'max_tokens' => 8000, 'system' => $sys, 'messages' => [['role' => 'user', 'content' => array_merge($bloki, [['type' => 'text', 'text' => "Zlecenie #$oid – {$z['klient']}."]])]],
     'output_config' => ['effort' => 'medium', 'format' => ['type' => 'json_schema', 'schema' => ['type' => 'object', 'additionalProperties' => false, 'required' => ['materialy'], 'properties' => ['materialy' => PRZEB_SCHEMAT_MAT]]]]];
