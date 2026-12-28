@@ -3,6 +3,7 @@
 // Dostęp: administratorzy, Biuro, zewnętrzni technolodzy (tylko swoje zlecenia). Logika: backend/lib/przebieg.php.
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../lib/przebieg.php';
+require_once __DIR__ . '/../lib/przeb_cnc.php';
 
 $pdo = db();
 harm_schemat($pdo); przeb_schemat($pdo);
@@ -19,6 +20,7 @@ $tylkoKierownictwo = function () use ($admin, $biuro) { if (!$admin && !$biuro) 
 
 try {
   if (!$post) {
+    if ($akcja === 'plan_ciecia') { $tylkoKierownictwo(); json_ok(przeb_cnc_plan($pdo, max(0, min(60, (int)($_GET['dni'] ?? 7))))); }
     if ($akcja === 'tablica') json_ok(['zlecenia' => przeb_tablica($pdo, $me, max(7, min(120, (int)($_GET['dni'] ?? 60)))), 'kroki' => PRZEB_KROKI, 'normy' => przeb_normy($pdo)]);
     if ($akcja === 'zlecenie') {
       $oid = $zl((int)($_GET['id'] ?? 0));
@@ -154,6 +156,7 @@ try {
     if ($s === 'lakiernia') przeb_zlecenie_ustaw($pdo, $oid, ['lakier' => 1]);
     json_ok(['ok' => true]);
   }
+  if ($akcja === 'cnc_odswiez') { $tylkoKierownictwo(); json_ok(['wynik' => przeb_cnc_odswiez($pdo, true)]); }
   if ($akcja === 'kolejka_ustaw') {   // opis, szacowany czas, planowany dzień, mb obrzeża
     przeb_kolejka_ustaw($pdo, (int)($body['id'] ?? 0), array_intersect_key($body, array_flip(['opis', 'godz_szac', 'plan_dzien', 'obrzeze_mb'])));
     json_ok(['ok' => true]);

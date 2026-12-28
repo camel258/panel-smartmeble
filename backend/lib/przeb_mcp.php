@@ -19,6 +19,8 @@ function przeb_mcp_narzedzia(): array {
       'inputSchema' => ['type' => 'object', 'properties' => ['zamowienie_id' => ['type' => 'integer'], 'pozycja' => ['type' => 'string', 'enum' => PRZEB_MCP_POZYCJE], 'zrobione' => ['type' => 'boolean', 'default' => true]], 'required' => ['zamowienie_id', 'pozycja']]],
     ['name' => 'przebieg_kolejka', 'description' => 'Kolejka stanowiska (oklejarka, lakiernia, cnc): zlecenia w kolejności, stan (czeka, w_toku, problem), etap lakierni, termin i spóźnienie, oraz zrobione w ostatnich 3 dniach.',
       'inputSchema' => ['type' => 'object', 'properties' => ['stanowisko' => ['type' => 'string', 'enum' => array_keys(PRZEB_STANOWISKA)]], 'required' => ['stanowisko']], 'annotations' => $ro],
+    ['name' => 'przebieg_plan_ciecia', 'description' => 'PLAN CIĘCIA CNC z pliku Bartka (arkusz Google, panel czyta go co ~15 min): płyty po dniach, klient/zlecenie, stan BIURO / CNC / OKLEINIARKA (oczekujące, w trakcie, zakończone), uwagi. Używaj do planu oklejarki (oklejamy to, co pocięte) i do pytań „co jest wycięte, co w planie”.',
+      'inputSchema' => ['type' => 'object', 'properties' => ['dni_wstecz' => ['type' => 'integer', 'description' => 'ile dni wstecz (domyślnie 7)'], 'tylko_niepociete' => ['type' => 'boolean'], 'zamowienie_id' => ['type' => 'integer']]], 'annotations' => ['readOnlyHint' => true]],
     ['name' => 'przebieg_kolejka_ustaw', 'description' => 'GRAFIK STANOWISKA (np. oklejarki): ustawia planowany dzień, kolejność (poz – mniejsza = wcześniej), metry obrzeża i opis pozycji kolejki. Zasady planu oklejarki: oklejamy tylko to, co jest już pocięte (pociete=true) albo ma cięcie zaplanowane wcześniej (ciecie_plan z pliku CNC Bartka); kolejność wg terminu (montaż − norma oklejania); suma mb obrzeża na dzień ≤ wydajność oklejarki (norma oklejarka_mb_dzien; 0 = nieustalona – zapytaj Daniela). NAJPIERW pokaż propozycję w rozmowie (dzień → zlecenia, mb), zapisuj po zgodzie Daniela albo Kamila. Ekran przy maszynie od razu pokazuje nowy plan. Zapis w dzienniku, da się cofnąć.',
       'inputSchema' => ['type' => 'object', 'properties' => ['zmiany' => ['type' => 'array', 'items' => ['type' => 'object', 'properties' => ['kolejka_id' => ['type' => 'integer'], 'plan_dzien' => ['type' => 'string', 'description' => 'RRRR-MM-DD, pusty = bez dnia'], 'poz' => ['type' => 'integer'], 'obrzeze_mb' => ['type' => 'number'], 'opis' => ['type' => 'string']], 'required' => ['kolejka_id']]]], 'required' => ['zmiany']]],
     ['name' => 'przebieg_normy', 'description' => 'Normy przebiegu: ile dni przed montażem ma być zrobiony każdy krok (pomiar, rozpiska, zamowienie, dostawa, ciecie, oklejanie, lakiernia, skrecanie), schnięcie podkładu/lakieru w godzinach, wydajność oklejarki w mb obrzeża na dzień (0 = nieustalona).',
@@ -77,13 +79,20 @@ function przeb_mcp_wykonaj(PDO $pdo, array $user, string $nazwa, array $a, strin
         $wpis = harm_zmiana_zapisz($pdo, $user, $zrodlo, 'przebieg', ($tak ? 'Odhaczono' : 'Odznaczono') . " „{$kod}” – #{$oid} {$kl}", [], 'przeb_cl', $oid . ':' . $kod, [$oid],
           ['is_done' => $przed ? (int)$przed['is_done'] : null]);
         return ['ZAPISANO' => true, 'wpis_dziennika' => $wpis];
+      case 'przebieg_plan_ciecia':
+        require_once __DIR__ . '/przeb_cnc.php';
+        $r = przeb_cnc_plan($pdo, max(0, min(60, (int)($a['dni_wstecz'] ?? 7))));
+        $oid = (int)($a['zamowienie_id'] ?? 0);
+        $r['pozycje'] = array_values(array_filter($r['pozycje'], fn($p) => (!$oid || (int)$p['order_id'] === $oid) && (empty($a['tylko_niepociete']) || $p['cnc'] !== 'zakonczone')));
+        if ($oid) $r['zlecenia'] = array_intersect_key($r['zlecenia'], [$oid => 1]); else unset($r['zlecenia']);
+        return $r;
       case 'przebieg_kolejka':
         $s = (string)($a['stanowisko'] ?? '');
         $f = fn($k) => ['kolejka_id' => (int)$k['id'], 'zlecenie' => '#' . $k['order_id'] . ' ' . $k['klient'], 'montaz' => $k['montaz'], 'stan' => $k['stan'], 'etap' => $k['etap_nazwa'], 'termin' => $k['termin'], 'spozniony' => $k['spozniony'], 'przedmiot' => $k['przedmiot'],
           'poz' => (int)$k['poz'], 'plan_dzien' => $k['plan_dzien'], 'obrzeze_mb' => $k['obrzeze'], 'obrzeze_zrodlo' => $k['obrzeze_zrodlo'], 'pociete' => $k['pociete'], 'ciecie_plan' => $k['ciecie_plan'],
           'start' => $k['start_at'], 'koniec' => $k['koniec_at'], 'osoby' => $k['osoby']];
         return ['kolejka' => array_map($f, przeb_kolejka($pdo, $s)), 'zrobione_3_dni' => array_map($f, przeb_kolejka($pdo, $s, true)), 'dzis' => date('Y-m-d'), 'normy' => przeb_normy($pdo),
-          'uwaga' => 'Plik CNC Bartka nie jest jeszcze czytany automatycznie – ciecie_plan bywa pusty; wtedy pytaj, co jest pocięte albo kiedy będzie.'];
+          'uwaga' => 'Plan cięcia i „pocięte” panel bierze co ~15 min z pliku CNC Bartka (Google): ciecie_plan = dzień, pod którym Bartek wpisał płyty; „pocięte” = wszystkie płyty zlecenia mają na CNC „zakończone”. Szczegóły płyt: przebieg_plan_ciecia.'];
       case 'przebieg_kolejka_ustaw':
         $przed = []; $opisy = []; $zl = [];
         foreach (array_slice((array)($a['zmiany'] ?? []), 0, 200) as $z) {

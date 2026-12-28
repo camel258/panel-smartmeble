@@ -54,7 +54,7 @@ const kr = d => { if(!d) return ''; const x = new Date(String(d).slice(0,10)+'T1
 const godz = d => d ? String(d).slice(8,10)+'.'+String(d).slice(5,7)+' '+String(d).slice(11,16) : '';
 function blad(e){ let m=String(e&&e.message||e); try{ const j=JSON.parse(m); m=j.details||j.error||m; }catch(_){} return m; }
 const API = 'przebieg.php';
-const ZAKL = [['tablica','Tablica zleceń'],['zamowienia','Do zamówienia'],['oklejarka','Oklejarka'],['lakiernia','Lakiernia'],['cnc','CNC'],['pytania','Pytania z umów'],['sprawy','Do zrobienia'],['ustawienia','Stanowiska i normy']];
+const ZAKL = [['tablica','Tablica zleceń'],['zamowienia','Do zamówienia'],['oklejarka','Oklejarka'],['lakiernia','Lakiernia'],['cnc','CNC'],['plan_ciecia','Plan cięcia'],['pytania','Pytania z umów'],['sprawy','Do zrobienia'],['ustawienia','Stanowiska i normy']];
 const OPIS = {ok:'na czas', w_toku:'w toku', due:'termin w ciągu 7 dni', late:'spóźnione', todo:'na czas'};
 let akt = 'tablica', T = null;
 
@@ -62,7 +62,7 @@ function zakladki(licz){ $('zakl').innerHTML = ZAKL.map(([k,n])=>'<a href="#'+k+
 async function pokaz(){
   akt = (location.hash||'#tablica').slice(1); if(!ZAKL.some(z=>z[0]===akt)) akt='tablica';
   zakladki(); $('err').textContent=''; $('widok').onclick=null;
-  try{ await ({tablica, zamowienia, oklejarka:()=>kolejka('oklejarka'), lakiernia:()=>kolejka('lakiernia'), cnc:()=>kolejka('cnc'), pytania, sprawy, ustawienia})[akt](); }
+  try{ await ({tablica, zamowienia, oklejarka:()=>kolejka('oklejarka'), lakiernia:()=>kolejka('lakiernia'), cnc:()=>kolejka('cnc'), plan_ciecia:planCiecia, pytania, sprawy, ustawienia})[akt](); }
   catch(e){ const m=blad(e); $('widok').innerHTML='<div class="err">'+E(/forbidden|403/i.test(m)?'Ta strona jest dla biura, technologów i kierownictwa.':m)+'</div>'; }
 }
 addEventListener('hashchange', pokaz);
@@ -194,6 +194,35 @@ async function sprawy(){
   $('widok').innerHTML = h;
   $('widok').onclick = e=>{ const c=e.target.closest('[data-sp]'); if(c) return rob(()=>apiPost(API,{akcja:'sprawa_stan', id:Number(c.dataset.sp), zamknij:c.checked?1:0}));
     if(e.target.closest('[data-dod]')) rob(()=>apiPost(API,{akcja:'sprawa_dodaj', tresc:$('spT').value, kto:$('spK').value, termin:$('spD').value})); };
+}
+
+// ── Plan cięcia z pliku CNC Bartka (Google, odczyt co ~15 min) ──
+let PC_TYLKO = true;
+async function planCiecia(){
+  const r = await apiGet(API+'?akcja=plan_ciecia&dni=7');
+  const ST = {zakonczone:['✔ zrobione','#16a34a'], w_toku:['w trakcie','#d97706'], oczekujace:['czeka','#64748b']};
+  const chip = (s,n)=> s ? '<span style="font-size:12px;padding:1px 7px;border-radius:7px;border:1px solid '+(ST[s]||['',' #999'])[1]+';color:'+(ST[s]||['','#999'])[1]+'">'+n+': '+E((ST[s]||[s])[0])+'</span>' : '';
+  const poz = r.pozycje.filter(p=>!PC_TYLKO || p.cnc!=='zakonczone');
+  const dni = {}; poz.forEach(p=>(dni[p.dzien]=dni[p.dzien]||[]).push(p));
+  let h = '<div class="m" style="margin-bottom:8px">Plan z pliku CNC Bartka (arkusz w Google). Panel czyta go co ok. 15 minut: ustawia planowany dzień cięcia w zleceniu, a gdy wszystkie płyty zlecenia mają na CNC „zakończone”, odhacza „płyty pocięte” (oklejarka widzi je wtedy jako gotowe). Dzień = data, pod którą Bartek wpisał pozycję.'
+    + '<br>Ostatni odczyt: <b>'+E(r.odczyt||'jeszcze nie było')+'</b>'+(r.blad?' · <span style="color:#dc2626">'+E(r.blad)+'</span>':'')+'</div>';
+  h += '<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:10px"><label><input type="checkbox" id="pcT" '+(PC_TYLKO?'checked':'')+'> tylko jeszcze niepocięte</label><button class="btn btn-ghost" data-pco>Odśwież teraz z pliku</button></div>';
+  const dz = Object.keys(dni).sort();
+  if(!dz.length) h += '<div class="m">Brak pozycji'+(PC_TYLKO?' do pocięcia':'')+'.</div>';
+  dz.forEach(d=>{
+    const l = dni[d], zost = l.filter(p=>p.cnc!=='zakonczone').length;
+    h += '<div class="grp">'+E(d)+(d===r.dzis?' – dziś':(d<r.dzis?' – zaległe':''))+' <span class="m">('+l.length+' poz.'+(zost?', do pocięcia '+zost:'')+')</span></div>';
+    h += l.map(p=>{
+      const z = p.order_id ? r.zlecenia[p.order_id] : null;
+      return '<div class="pyt" style="display:flex;gap:10px;flex-wrap:wrap;align-items:baseline"><b style="min-width:150px">'+E(p.plyta||'—')+'</b>'
+        + '<span style="flex:1;min-width:180px">'+(p.order_id?'<a href="order_details.html?id='+p.order_id+'#przebieg">'+E(p.zlecenie||p.klient)+'</a>':'<span class="m">'+E(p.klient||'')+' (bez zlecenia w panelu)</span>')
+        + (p.montaz?' <span class="m">· montaż '+E(p.montaz)+'</span>':'')+(z&&Number(z.n)>1?' <span class="m">· zlecenie: '+z.z+'/'+z.n+' płyt pociętych</span>':'')+'</span>'
+        + chip(p.biuro,'biuro')+' '+chip(p.cnc,'CNC')+' '+chip(p.oklejarka,'oklejarka')+(p.uwagi?'<div class="m" style="flex-basis:100%">'+E(p.uwagi)+'</div>':'')+'</div>';
+    }).join('');
+  });
+  $('widok').innerHTML = h;
+  $('pcT').onchange = e=>{ PC_TYLKO = e.target.checked; pokaz(); };
+  $('widok').onclick = e=>{ if(e.target.closest('[data-pco]')) rob(()=>apiPost(API,{akcja:'cnc_odswiez'})); };
 }
 
 // ── Stanowiska (ekrany przy maszynach) i normy ──

@@ -115,7 +115,7 @@ Stany kroków: ok, w_toku, due (termin w ciągu 7 dni), late (po terminie), todo
   Kamil i Daniel dostają podsumowanie.
 - **Oklejarka:** bez konta dla Boiko. Ekran stanowiska działa na tablecie, a do tego czasu na telefonie Wadima. **Link tworzy Daniel.**
   Plan oklejania układa AI na prośbę Daniela, a zapisuje go po jego zgodzie. Zasady:
-  - oklejamy tylko to, co jest już pocięte (docelowo według pliku CNC Bartka);
+  - oklejamy tylko to, co jest już pocięte (panel czyta plik CNC Bartka co ok. 15 min – narzędzie `przebieg_plan_ciecia`, zakładka Przebieg zleceń → Plan cięcia);
   - kolejność według terminu montażu;
   - dzienna suma metrów obrzeża nie większa niż wydajność oklejarki.
   Metry obrzeża bierzemy z rozpiski (ilość do oklejenia), a gdy jej nie ma, z zamówień Dominiki (ilość zamówiona). Można je też wpisać ręcznie.

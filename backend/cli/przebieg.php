@@ -8,12 +8,15 @@ $_SERVER['REQUEST_METHOD'] = 'CLI';
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../lib/przebieg.php';
 require_once __DIR__ . '/../lib/harm_poczta.php';
+require_once __DIR__ . '/../lib/przeb_cnc.php';
 
 $tryb = $argv[1] ?? 'biezace'; $proba = in_array('--proba', $argv, true);
 $pdo = db(); harm_schemat($pdo); przeb_schemat($pdo);
 $log = fn($t) => print(date('Y-m-d H:i:s') . " przebieg $tryb: $t\n");
 
 if ($tryb === 'biezace') {
+  // 0) plan cięcia z pliku CNC Bartka (co ~15 min): planowany dzień cięcia, „pocięte”, kolejka CNC
+  if (!$proba) { try { $s = przeb_cnc_odswiez($pdo); if (empty($s['pominieto'])) $log('CNC: ' . json_encode($s)); } catch (Throwable $e) { $log('CNC: ' . $e->getMessage()); } }
   // 1) nowe umowy → analiza AI (tylko pliki wgrane po włączeniu modułu; najwyżej 2 na przebieg)
   $od = harm_stan($pdo, 'przeb_umowy_od', '');
   if ($od === '') { harm_stan_zapisz($pdo, 'przeb_umowy_od', date('Y-m-d H:i:s')); $od = date('Y-m-d H:i:s'); }
