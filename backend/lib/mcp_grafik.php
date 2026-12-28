@@ -143,6 +143,8 @@ function mcp_narzedzia(): array {
     ['name' => 'harmonogram_zatwierdz', 'description' => 'Zapisuje propozycję z „harmonogram_etapy_zmien” albo „harmonogram_dostawy_zmien” (kod). Po zgodzie użytkownika – stała zgoda (np. „zmiany grafiku i dostaw zapisuj od razu”) też się liczy. Informacja o zapisie pojawia się we wspólnym czacie w panelu i da się ją tam cofnąć.',
       'inputSchema' => ['type' => 'object', 'properties' => ['kod' => ['type' => 'string']], 'required' => ['kod']],
       'annotations' => ['destructiveHint' => true]],
+    ['name' => 'harmonogram_instrukcja', 'description' => 'INSTRUKCJA PRACY dla Claude Kamila i Daniela (zasady, jak wpisywać dane do panelu, ludzie i ekipy, bieżące ustalenia i plan). Wywołaj NA POCZĄTKU KAŻDEJ rozmowy i stosuj się do niej. Aktualizuje ją Claude na serwerze.',
+      'inputSchema' => ['type' => 'object', 'properties' => new stdClass()], 'annotations' => ['readOnlyHint' => true]],
     ['name' => 'harmonogram_ustalenia', 'description' => 'WSPÓLNE USTALENIA Kamila i Daniela (ich czaty Claude są osobne – to jest ich wspólna pamięć): decyzje o grafiku, ekipach, terminach, zasadach. Czytaj NA POCZĄTKU każdej rozmowy o planowaniu.',
       'inputSchema' => ['type' => 'object', 'properties' => ['z_nieaktualnymi' => ['type' => 'boolean', 'default' => false], 'limit' => ['type' => 'integer', 'default' => 150]]], 'annotations' => ['readOnlyHint' => true]],
     ['name' => 'harmonogram_ustalenie_dodaj', 'description' => 'Zapisuje nowe ustalenie (krótko: co ustalono, kogo/czego dotyczy, od kiedy), np. „Od 04.01 Genek tylko stolarnia – Kamil”. Używaj, gdy w rozmowie zapada decyzja, którą powinna znać druga osoba.',
@@ -222,6 +224,9 @@ function mcp_harm(PDO $pdo, array $user, string $nazwa, array $a): array {
         return ['zlecenia' => $st->fetchAll(PDO::FETCH_ASSOC)];
       case 'harmonogram_zlecenie_dodaj':
         return harm_t_zlecenie($pdo, $user, $a + ['_zrodlo' => 'konektor Claude']);
+      case 'harmonogram_instrukcja':
+        $t = (string)harm_stan($pdo, 'instrukcja_sesji', '');
+        return ['instrukcja' => $t !== '' ? $t : 'Brak instrukcji – czytaj harmonogram_ustalenia i przebieg_sprawy.', 'dzis' => date('Y-m-d')];
       case 'harmonogram_ustalenia':
         return ['ustalenia' => harm_ustalenia_lista($pdo, !empty($a['z_nieaktualnymi']), (int)($a['limit'] ?? 150)),
           'uwaga' => 'Wspólne ustalenia Kamila i Daniela (ich czaty Claude są osobne). Nowsze ustalenie ma pierwszeństwo przed starszym.'];
@@ -290,7 +295,7 @@ function mcp_wywolaj_wew(PDO $pdo, array $user, string $nazwa, array $a): array 
     case 'cofnij': return mcp_t_cofnij($pdo, $user, $a);
     case 'harmonogram_czat': case 'harmonogram_napisz': case 'harmonogram_przeglad': case 'harmonogram_etapy_zmien': case 'harmonogram_dostawy_zmien':
     case 'harmonogram_zatwierdz': case 'harmonogram_zlecenia': case 'harmonogram_zlecenie_dodaj':
-    case 'harmonogram_ustalenia': case 'harmonogram_ustalenie_dodaj': case 'harmonogram_ustalenie_nieaktualne': case 'harmonogram_dziennik': case 'harmonogram_cofnij':
+    case 'harmonogram_instrukcja': case 'harmonogram_ustalenia': case 'harmonogram_ustalenie_dodaj': case 'harmonogram_ustalenie_nieaktualne': case 'harmonogram_dziennik': case 'harmonogram_cofnij':
     case 'harmonogram_do_decyzji': case 'harmonogram_decyzja':
     case 'harmonogram_raporty': case 'harmonogram_do_dorobienia': case 'harmonogram_dorobienie_zmien': case 'harmonogram_whatsapp_napisz': return mcp_harm($pdo, $user, $nazwa, $a);
   }
