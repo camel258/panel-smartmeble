@@ -68,7 +68,7 @@ function rysuj(){
     + '<span class="pz-m">Montaż: <b>'+(z.montaz?kr(z.montaz):'brak daty')+'</b>'+(z.rozpisuje?' · rozpisuje: '+E(z.rozpisuje):'')+'</span>'
     + '<a class="pz-m" href="przebieg.html" style="margin-left:auto">Tablica wszystkich zleceń ›</a></div>';
   h += '<div class="pz-kroki">'+Object.entries(S.kroki).map(([k,[n,kto]])=>{ const s=K[k]||{stan:'todo'}; return '<div class="pz-k '+s.stan+'" style="--k:'+KOL[s.stan]+'" title="'+E(kto)+' – '+E(OPIS[s.stan]||'nie dotyczy')+'"><b>'+E(n)+'</b><span>'+(s.stan==='nd'?'nie dotyczy':(s.stan==='ok'?'✔ zrobione':(s.termin?(s.stan==='late'?'było do ':'do ')+kr(s.termin):OPIS[s.stan])))+'</span></div>'; }).join('')+'</div>';
-  h += '<div class="pz-bloki">' + blokMaterialy() + blokProdukcja() + blokPytania() + blokDostawy() + blokMontaz() + '</div>';
+  h += '<div class="pz-bloki">' + blokUstalenia() + blokMaterialy() + blokProdukcja() + blokPytania() + blokDostawy() + blokMontaz() + '</div>';
   h += '<div class="pz-err" id="pzErr"></div>';
   box.innerHTML = h;
 }
@@ -118,6 +118,15 @@ function blokProdukcja(){
   return h + '<div class="pz-m" style="margin-top:6px">Oklejanie i lakiernię zaznaczają pracownicy na ekranie przy maszynie; kolejność ustala Daniel w „Przebieg zleceń”.</div></div>';
 }
 
+function blokUstalenia(){
+  const U = D.ustalenia || [], ZR = {claude:'sesja Claude', whatsapp:'WhatsApp', poczta:'mail', panel:'panel', czat_ai:'czat AI', sesja:'Claude'};
+  let h = '<div class="pz-b"><h4>Ustalenia zlecenia</h4><div class="pz-m" style="margin-bottom:6px">Co ustalono w tym zleceniu: braki, gdzie co jest, kto i kiedy coś dowiezie lub zamontuje. Wpisuje Daniel, biuro albo AI (z WhatsAppa, maili i sesji Claude).</div>';
+  if(!U.length) h += '<div class="pz-m">Jeszcze nic.</div>';
+  for(const u of U) h += '<div class="pz-pyt"'+(Number(u.nieaktualne)?' style="opacity:.5"':'')+'><div'+(Number(u.nieaktualne)?' style="text-decoration:line-through"':'')+'>'+E(u.tresc)+'</div><div class="pz-m">'+E(u.autor||'')+' · '+E(u.kiedy)+(ZR[u.zrodlo]?' · '+ZR[u.zrodlo]:'')
+    + (Number(u.nieaktualne)?' · nieaktualne'+(u.nieaktualne_kto?' ('+E(u.nieaktualne_kto)+')':''):' · <a href="#" data-a="ustnie" data-id="'+u.id+'">nieaktualne</a>')+'</div></div>';
+  h += '<div style="display:flex;gap:6px;margin-top:8px"><input type="text" id="pzNoweUst" placeholder="np. Cokoły znalazły się na lakierni – Wojtek zamontuje 29.12" style="flex:1"><button class="pz-btn" data-a="ustdodaj">Dodaj</button></div>';
+  return h + '</div>';
+}
 function blokPytania(){
   const P = D.pytania, A = D.analiza;
   let h = '<div class="pz-b"><h4>Ustalenia z umowy<span class="pz-akc"><button class="pz-btn" data-a="analiza" title="Claude czyta umowę, specyfikację i rysunki: pytania do podpisującego, co klient ma dosłać, szkic materiałów">'+(A?'Przeanalizuj ponownie':'Analizuj umowę (AI)')+'</button></span></h4>';
@@ -180,6 +189,8 @@ box.addEventListener('click', e=>{
   if(a==='analiza'){ b.textContent='AI czyta umowę (1–2 min)…'; return rob(()=>post({akcja:'analizuj_umowe', order_id:oid}), b); }
   if(a==='odp') return rob(()=>post({akcja:'pytanie_odpowiedz', id:Number(b.dataset.id), odpowiedz:document.getElementById('pzOdp'+b.dataset.id).value}), b);
   if(a==='zbedne') return rob(()=>post({akcja:'pytanie_odpowiedz', id:Number(b.dataset.id), zbedne:1}), b);
+  if(a==='ustdodaj') return rob(()=>post({akcja:'ustalenie_dodaj', order_id:oid, tresc:document.getElementById('pzNoweUst').value}), b);
+  if(a==='ustnie'){ e.preventDefault(); return rob(()=>post({akcja:'ustalenie_nieaktualne', id:Number(b.dataset.id)}), b); }
   if(a==='pytdodaj') return rob(()=>post({akcja:'pytanie_dodaj', order_id:oid, tresc:document.getElementById('pzNowePyt').value}), b);
   if(a==='kolejka') return rob(()=>post({akcja:'kolejka_dodaj', order_id:oid, stanowisko:b.dataset.s}), b);
 });

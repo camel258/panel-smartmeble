@@ -40,11 +40,13 @@ try {
       $st = $pdo->prepare("SELECT id, stan, blad, usd, kto, DATE_FORMAT(kiedy,'%Y-%m-%d %H:%i') kiedy, wynik_json FROM przeb_analizy WHERE order_id=? ORDER BY id DESC LIMIT 1"); $st->execute([$oid]);
       $an = $st->fetch(PDO::FETCH_ASSOC) ?: null; if ($an) { $w = json_decode((string)$an['wynik_json'], true); $an['podsumowanie'] = $w['podsumowanie'] ?? ''; unset($an['wynik_json']); }
       $pz = przeb_zlecenie_rek($pdo, $oid);
+      $st = $pdo->prepare("SELECT id, tresc, autor, zrodlo, DATE_FORMAT(utworzono,'%Y-%m-%d %H:%i') kiedy, nieaktualne IS NOT NULL nieaktualne, nieaktualne_kto FROM harm_ustalenia WHERE order_id=? ORDER BY nieaktualne IS NOT NULL, id DESC LIMIT 60");
+      $st->execute([$oid]); $ust = $st->fetchAll(PDO::FETCH_ASSOC);
       json_ok(['zamowienie' => ['id' => $oid, 'klient' => $z['klient'], 'montaz' => $z['montaz'], 'rozpisuje' => $z['rozpisuje'], 'status' => $z['status']],
         'kroki' => $info['kroki'], 'nastepny' => $info['nastepny'] ? przeb_opis_kroku($info['nastepny'], $z, $info) : null, 'lakier' => $info['lakier'], 'polysk' => (int)$pz['polysk'],
         'lakier_ustawiony' => $pz['lakier'] !== null, 'ciecie_plan' => $pz['ciecie_plan'], 'ciecie_zrodlo' => $pz['ciecie_zrodlo'], 'rozpiska_gotowa' => $pz['rozpiska_gotowa'], 'rozpiska_kto' => $pz['rozpiska_kto'] ?? null,
         'materialy' => $mat, 'dostawy' => $dost, 'kolejka' => $kol, 'pytania' => przeb_pytania($pdo, $oid), 'analiza' => $an, 'grafik' => array_values($graf), 'raporty' => $rap,
-        'do_dorobienia' => $dor, 'pliki' => $pliki, 'pliki_umowy' => przeb_pliki_umowy($pdo, $oid),
+        'do_dorobienia' => $dor, 'pliki' => $pliki, 'ustalenia' => $ust, 'pliki_umowy' => przeb_pliki_umowy($pdo, $oid),
         'slowniki' => ['kroki' => PRZEB_KROKI, 'rodzaje' => PRZEB_RODZAJE, 'stany' => PRZEB_STANY, 'stanowiska' => PRZEB_STANOWISKA, 'etapy_lakier' => PRZEB_ETAPY_LAKIER], 'edycja' => true]);
     }
     if ($akcja === 'do_zamowienia') {
@@ -128,6 +130,16 @@ try {
     $st = $pdo->prepare('SELECT order_id FROM przeb_pytania WHERE id=?'); $st->execute([(int)($body['id'] ?? 0)]); $zl((int)$st->fetchColumn());
     przeb_pytanie_odpowiedz($pdo, $me, (int)$body['id'], (string)($body['odpowiedz'] ?? ''), !empty($body['zbedne']));
     json_ok(['ok' => true]);
+  }
+  if ($akcja === 'ustalenie_dodaj') {
+    $oid = $zl($oidB); $t = trim((string)($body['tresc'] ?? '')); if ($t === '') json_err('bad_request', 422, ['details' => 'Wpisz ustalenie.']);
+    $nr = harm_ustalenie_dodaj($pdo, $me, $t, $oid, 'panel');
+    harm_zmiana_zapisz($pdo, $me, 'panel', 'ustalenie', 'Ustalenie do zlecenia #' . $oid . ': ' . mb_substr($t, 0, 150), [], null, null, [$oid]);
+    json_ok(['id' => $nr]);
+  }
+  if ($akcja === 'ustalenie_nieaktualne') {
+    $st = $pdo->prepare('SELECT order_id FROM harm_ustalenia WHERE id=?'); $st->execute([(int)($body['id'] ?? 0)]); $oid = $zl((int)$st->fetchColumn());
+    harm_ustalenie_nieaktualne($pdo, $me, (int)$body['id']); json_ok(['ok' => true]);
   }
   if ($akcja === 'pytanie_dodaj') {
     $oid = $zl($oidB); $t = trim((string)($body['tresc'] ?? '')); if ($t === '') json_err('bad_request', 422, ['details' => 'Wpisz pytanie.']);
