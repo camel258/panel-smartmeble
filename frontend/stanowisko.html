@@ -39,6 +39,14 @@ dialog .sz button{flex:1;min-width:180px}
 dialog textarea{width:100%;font:inherit;font-size:20px;min-height:90px;border-radius:10px;padding:10px;background:var(--bg);color:var(--ink);border:2px solid var(--line)}
 .on{background:var(--run)!important;color:#fff;border-color:var(--run)!important}
 #blad{color:#ffb4b6;padding:0 18px}
+@media (max-width:600px){
+  body{font-size:16px}
+  header{padding:10px 12px;gap:8px}header h1{font-size:21px}header .zeg{font-size:15px;margin-left:0;width:100%}
+  main{padding:10px;gap:10px}.poz{padding:12px;border-radius:14px}.poz .k{font-size:20px}
+  .poz .przyc button{min-width:0;font-size:18px;min-height:60px;padding:8px 10px}
+  .dz{font-size:18px}.mb{font-size:19px}.tag{font-size:13px}
+  button{min-height:48px;padding:8px 14px}dialog{padding:14px}dialog .sz button{min-width:42%}
+}
 </style>
 </head>
 <body>
@@ -141,11 +149,11 @@ $('lista').addEventListener('click', e=>{
 });
 $('kto').onclick = ()=>{
   const wyb = new Set((D?.osoby||'').split(',').map(x=>x.trim()).filter(Boolean));
-  okno('<h2>Kto dziś pracuje na tym stanowisku?</h2><div class="sz" id="lp">'+(D?.pracownicy||[]).map(n=>'<button class="bo'+(wyb.has(n)?' on':'')+'" data-n="'+E(n)+'">'+E(n)+'</button>').join('')+'</div><div class="sz"><button class="bo" data-z="1">Anuluj</button><button class="konc" data-w="1">ZAPISZ</button></div>');
+  okno('<h2>Kto dziś pracuje na tym stanowisku?</h2><div class="sz" id="lp">'+(D?.pracownicy||[]).map(n=>'<button class="bo'+(wyb.has(n)?' on':'')+'" data-n="'+E(n)+'">'+E(n)+'</button>').join('')+'</div><input id="inna" placeholder="Inna osoba (np. Boiko) – wpisz imię" value="'+E([...wyb].filter(n=>!(D?.pracownicy||[]).includes(n)).join(', '))+'" style="width:100%;font:inherit;font-size:20px;padding:10px;border-radius:10px;background:var(--bg);color:var(--ink);border:2px solid var(--line)"><div class="sz"><button class="bo" data-z="1">Anuluj</button><button class="konc" data-w="1">ZAPISZ</button></div>');
   dlg.onclick = ev=>{ const x = ev.target.closest('button'); if(ev.target===dlg){ dlg.close(); return; } if(!x) return;
     if(x.dataset.n){ x.classList.toggle('on'); }
     if(x.dataset.z) dlg.close();
-    if(x.dataset.w) akcja({akcja:'osoby', osoby:[...dlg.querySelectorAll('[data-n].on')].map(y=>y.dataset.n)}, x); };
+    if(x.dataset.w) akcja({akcja:'osoby', osoby:[...dlg.querySelectorAll('[data-n].on')].map(y=>y.dataset.n).concat($('inna').value.split(',').map(t=>t.trim()).filter(Boolean))}, x); };
 };
 laduj();
 }
