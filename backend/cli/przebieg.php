@@ -65,6 +65,12 @@ if ($tryb === 'poranek') {
     $p = przeb_piatek($pdo);
     foreach ([1, 2] as $u) $listy[$u] = isset($listy[$u]) ? [$listy[$u][0] . ' + podsumowanie tygodnia', '<h3>Tydzień w liczbach</h3>' . $p . $listy[$u][1]] : ['Tydzień w liczbach', $p];
   }
+  // WhatsApp do osób odpowiedzialnych (każdy swoje), podsumowanie w mailu Kamila i Daniela
+  require_once __DIR__ . '/../lib/whatsapp.php';
+  try { $wa = wa_poranne_listy($pdo, $listy, $proba); } catch (Throwable $e) { $wa = ['BŁĄD: ' . $e->getMessage()]; }
+  foreach ($wa as $w) $log('WhatsApp lista → ' . $w);
+  if ($wa) { $pods = '<h3>Poranne listy na WhatsApp</h3><ul>' . implode('', array_map(fn($w) => '<li>' . htmlspecialchars($w) . '</li>', $wa)) . '</ul>';
+    foreach ([1, 2] as $u) $listy[$u] = isset($listy[$u]) ? [$listy[$u][0], $listy[$u][1] . $pods] : ['Podsumowanie list na WhatsApp', $pods]; }
   $odb = json_decode((string)harm_stan($pdo, 'przeb_odbiorcy', ''), true);   // opcjonalnie: lista user_id, którzy dostają poranne maile
   foreach ($listy as $uid => [$tytul, $html]) {
     if (is_array($odb) && !in_array($uid, $odb, true)) continue;

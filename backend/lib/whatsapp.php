@@ -309,7 +309,49 @@ function wa_przez_czat(PDO $pdo, string $tel, array $n, array $wiad): array {
   wa_wyslij_tekst($pdo, $tel, $odp, 'AI');
   return ['raporty' => [], 'odpowiedz' => $odp, 'do_biura' => null];
 }
+// ── poranne listy na WhatsApp (Kamil 28.12: Daniel, technolodzy, Dominika, Bartek – każdy swoje; podsumowanie do Kamila i Daniela) ──
+const WA_LISTA_SZABLON = 'Dzień dobry {{1}}! Na dziś w panelu SMART MEBLE: {{2}}. Odpisz „lista”, a wyślę szczegóły.';
+function wa_html_na_tekst(string $h): string {
+  $h = preg_replace(['/<li[^>]*>/i', '/<\/(p|h\d|li|ul|div)>/i', '/<br\s*\/?>/i', '/<\/?b>|<\/?strong>/i'], ["\n• ", "\n", "\n", '*'], $h);
+  $t = html_entity_decode(strip_tags($h), ENT_QUOTES, 'UTF-8');
+  return trim(preg_replace(["/[ \t]+/", "/\n\s*\n+/", '/\*\s*\*/'], [' ', "\n", ''], $t));
+}
+/** Wysyła poranne listy: okno 24 h otwarte → od razu tekst; inaczej szablon „lista_na_dzis”, a pełna lista czeka na odpowiedź „lista”. Zwraca linie podsumowania. */
+function wa_poranne_listy(PDO $pdo, array $listy, bool $proba = false): array {
+  $odb = array_map('intval', explode(',', (string)envv('PRZEB_WA_LISTY', '2,3,4,6,28')));
+  $wynik = [];
+  foreach ($odb as $uid) {
+    if (empty($listy[$uid])) continue;
+    $st = $pdo->prepare('SELECT telefon, nazwa, jezyk FROM wa_numery WHERE user_id=? AND aktywny=1 ORDER BY id LIMIT 1'); $st->execute([$uid]); $n = $st->fetch(PDO::FETCH_ASSOC);
+    $u = harm_uzytkownik($pdo, $uid); $imie = $u ? harm_imie($u) : ('#' . $uid);
+    if (!$n) { $wynik[] = "{$imie}: brak numeru WhatsApp (tylko mail)"; continue; }
+    [$tytul, $html] = $listy[$uid];
+    $tekst = "*Na dziś – {$tytul}*\n" . wa_html_na_tekst($html);
+    if (mb_strlen($tekst) > 3300) $tekst = mb_substr($tekst, 0, 3200) . "…\n(reszta w mailu i w panelu)";
+    $tekst .= "\n\nPanel: https://panel.smartmeble.pl/frontend/przebieg.html";
+    if ($proba) { $wynik[] = "{$imie}: {$tytul} [" . mb_strlen($tekst) . ' zn.]'; continue; }
+    harm_stan_zapisz($pdo, 'wa_lista_' . $n['telefon'], json_encode(['dzien' => date('Y-m-d'), 'tekst' => $tekst], JSON_UNESCAPED_UNICODE));
+    try {
+      if (wa_okno_otwarte($pdo, $n['telefon'])) { wa_wyslij_tekst($pdo, $n['telefon'], $tekst, 'lista na dziś'); harm_stan_zapisz($pdo, 'wa_lista_' . $n['telefon'], ''); $wynik[] = "{$imie}: {$tytul} – wysłana"; }
+      else { $sk = mb_substr(preg_replace('/\s+/u', ' ', $tytul), 0, 200); wa_wyslij_szablon($pdo, $n['telefon'], 'lista_na_dzis', 'pl', [$imie, $sk], 'lista na dziś', str_replace(['{{1}}', '{{2}}'], [$imie, $sk], WA_LISTA_SZABLON));
+        $wynik[] = "{$imie}: {$tytul} – powiadomienie (szczegóły po odpowiedzi)"; }
+    } catch (Throwable $e) { $wynik[] = "{$imie}: BŁĄD WhatsApp – " . mb_substr($e->getMessage(), 0, 120); }
+  }
+  return $wynik;
+}
+/** Odpowiedź „lista” na poranne powiadomienie → wysyła czekającą listę. */
+function wa_lista_czekajaca(PDO $pdo, string $tel, array $wiad): bool {
+  $t = mb_strtolower(trim(implode(' ', array_map(fn($w) => (string)($w['tekst'] ?: $w['transkrypcja']), $wiad))));
+  if (!preg_match('/^(lista|list|список|szczegóły|pokaż|tak)\b/u', $t) || mb_strlen($t) > 40) return false;
+  $j = json_decode((string)harm_stan($pdo, 'wa_lista_' . $tel, ''), true);
+  if (!is_array($j) || ($j['dzien'] ?? '') !== date('Y-m-d')) return false;
+  wa_wyslij_tekst($pdo, $tel, (string)$j['tekst'], 'lista na dziś');
+  harm_stan_zapisz($pdo, 'wa_lista_' . $tel, '');
+  $pdo->prepare('UPDATE wa_wiadomosci SET stan=? WHERE id IN (' . implode(',', array_map(fn($w) => (int)$w['id'], $wiad)) . ')')->execute(['przetworzona']);
+  return true;
+}
 function wa_przetworz_paczke(PDO $pdo, string $tel, array $wiad): array {
+  if (wa_lista_czekajaca($pdo, $tel, $wiad)) return ['raporty' => [], 'odpowiedz' => 'lista na dziś', 'do_biura' => null];
   $n = wa_numer($pdo, $tel);
   if (wa_czy_czat($n, $wiad)) return wa_przez_czat($pdo, $tel, $n, $wiad);
   $tresc = [['type' => 'text', 'text' => wa_kontekst($pdo, $n, $tel) . "\nNOWE WIADOMOŚCI MONTERA:"]];

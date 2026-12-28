@@ -691,6 +691,11 @@ function przeb_poranek(PDO $pdo): array {
     $u = (int)$p['do_user_id']; $t = '<p>Czeka ' . (int)$p['n'] . ' pytań z umów, które podpisałeś (dłużej niż 2 dni). <a href="https://panel.smartmeble.pl/frontend/przebieg.html#pytania">Otwórz pytania</a></p>';
     if (isset($o[$u])) $o[$u][1] .= $t; else $o[$u] = ['Pytania z umów czekają', $t];
   }
+  // Bartek (CNC): kolejka cięcia – spóźnione i z terminem w tym tygodniu (M-10)
+  $cnc = array_filter(przeb_kolejka($pdo, 'cnc'), fn($k) => $k['termin'] && przeb_dni(przeb_dzis(), $k['termin']) <= 7);
+  if ($cnc) { $uidCnc = (int)envv('PRZEB_CNC_USER', '28');
+    $o[$uidCnc] = ['Cięcie CNC – ' . count($cnc), '<p>Do pocięcia (kolejność jak na liście; po pocięciu zaznacz „skończone” albo napisz na WhatsApp „pocięte Nowak”):</p>'
+      . $li(array_map(fn($k) => htmlspecialchars($k['klient'] . ($k['miasto'] ? ', ' . $k['miasto'] : '')) . ' – ' . ($k['spozniony'] ? '<b>spóźnione, było do ' . przeb_krotko($k['termin']) . '</b>' : 'do ' . przeb_krotko($k['termin'])) . ($k['stan'] === 'w_toku' ? ' (w toku)' : ''), array_values($cnc)))]; }
   foreach (przeb_sprawy_mail($pdo) as $u => $t) { if (isset($o[$u])) $o[$u][1] .= $t; else $o[$u] = ['Sprawy otwarte', $t]; }
   return $o;
 }

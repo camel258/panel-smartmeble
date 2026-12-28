@@ -132,11 +132,12 @@ function harm_mail_parsuj(string $raw): array {
 
 // ── analiza maila przez Claude (model tylko czyta i wyciąga dane; przypisanie sprawdza kod) ──
 function harm_poczta_system(PDO $pdo): array {
-  $zam = $pdo->query("SELECT o.id, TRIM(CONCAT(COALESCE(o.client_first_name,''),' ',COALESCE(o.client_last_name,''))) k, COALESCE(o.install_city,'') m, LEFT(COALESCE(o.item_description,''),60) p
+  $zam = $pdo->query("SELECT o.id, TRIM(CONCAT(COALESCE(o.client_first_name,''),' ',COALESCE(o.client_last_name,''))) k, COALESCE(o.install_city,'') m, LEFT(COALESCE(o.item_description,''),90) p
     FROM orders o WHERE COALESCE(o.is_deleted,0)=0 AND COALESCE(o.is_finished,0)=0 ORDER BY o.id")->fetchAll(PDO::FETCH_ASSOC);
   $lista = implode("\n", array_map(fn($z) => '#' . $z['id'] . ' | ' . $z['k'] . ' | ' . $z['m'] . ' | ' . str_replace(["\n", "\r"], ' ', $z['p']), $zam));
   $txt = "Analizujesz maile ze skrzynki zamowienia@smartmeble.pl stolarni SMART MEBLE (meble na wymiar). Skrzynki używa Dominika – zamawia materiały w hurtowniach (płyty, okucia, fronty, blaty, szkło, lakier) do konkretnych zleceń klientów, a dostawcy odpisują z potwierdzeniami i terminami.\n"
     . "Z każdego maila wyciągnij dane o zamówieniu materiałów. Nie zgaduj: jeśli z treści nie wynika, do którego zlecenia należy mail, podaj kandydatów z uzasadnieniem i pewnosc „niepewne” albo „brak”. Pewne jest tylko wtedy, gdy w mailu jest numer zlecenia z listy albo jednoznaczne nazwisko/adres klienta z listy.\n"
+    . "Gdy ten sam klient ma KILKA zleceń, wybierz po PRZEDMIOCIE (zasada Kamila 28.12): zlecenie, którego przedmiot to sam blat kamienny/konglomerat/spiek, dotyczy tylko kamienia, konglomeratu, spieku i ich obróbki; płyty, obrzeża, okucia, fronty, blaty laminowane/HPL/drewniane, szkło, AGD → zlecenie meblowe (zabudowy, kuchnia, szafy). Jeśli przedmiot rozstrzyga jednoznacznie, a nazwisko klienta jest w mailu – pewnosc „pewne” i JEDEN kandydat.\n"
     . "Daty w formacie RRRR-MM-DD. Jeśli termin jest podany słownie (np. „w czwartek”), przelicz go względem daty maila.\n\nAktywne zlecenia (numer | klient | miasto | przedmiot):\n" . $lista;
   return [['type' => 'text', 'text' => $txt, 'cache_control' => ['type' => 'ephemeral']]];
 }

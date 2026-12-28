@@ -35,6 +35,11 @@ try {
         'components' => [['type' => 'BODY', 'text' => sprintf($tekst, '{{1}}', '{{2}}'), 'example' => ['body_text' => [['Marek', 'Kowalska, Gdynia']]]]]]);
       $log("szablon {$kod}: " . ($r['status'] ?? '?') . ' ' . ($r['category'] ?? ''));
     }
+    // poranna lista dla osób odpowiedzialnych (28.12) – poza 24 h WhatsApp wymaga szablonu; szczegóły po odpowiedzi „lista”
+    if (in_array('lista_na_dzis/pl', $istn, true)) $log('szablon lista_na_dzis już jest');
+    else { $r = wa_api('POST', "/{$waba}/message_templates", ['name' => 'lista_na_dzis', 'language' => 'pl', 'category' => 'UTILITY',
+      'components' => [['type' => 'BODY', 'text' => WA_LISTA_SZABLON, 'example' => ['body_text' => [['Dominika', '3 pozycje do zamówienia, 1 dostawa spóźniona']]]]]]);
+      $log('szablon lista_na_dzis: ' . ($r['status'] ?? '?') . ' ' . ($r['category'] ?? '')); }
   } elseif ($tryb === 'webhook') {
     $tok = (string)envv('WHATSAPP_TOKEN', ''); $sekret = (string)envv('WHATSAPP_APP_SECRET', ''); $weryf = (string)envv('WHATSAPP_VERIFY_TOKEN', '');
     if ($sekret === '' || $weryf === '') throw new WaBlad('Brak WHATSAPP_APP_SECRET albo WHATSAPP_VERIFY_TOKEN w .env.');
