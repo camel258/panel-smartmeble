@@ -99,7 +99,7 @@ function rysuj(){
     } else if(k.stan==='w_toku') przyc = '<button class="konc" data-a="skonczone" data-id="'+k.id+'">SKOŃCZONE</button>';
     else przyc = '<button class="zacz" data-a="zaczynam" data-id="'+k.id+'">ZACZYNAM</button>';
     przyc += '<button class="prob" data-a="problem" data-id="'+k.id+'">PROBLEM</button>';
-    const obrz = !lak && !cnc ? '<div><span class="mb">'+(k.obrzeze!=null ? Math.round(k.obrzeze)+' mb obrzeża' : '<span class="o">obrzeże: brak danych</span>')+'</span>'+(k.obrzeze_z_rozpiski?' <span class="o">(z rozpiski)</span>':'')+'</div>' : '';
+    const obrz = !lak && !cnc ? '<div><span class="mb">'+(k.obrzeze!=null ? Math.round(k.obrzeze)+' mb obrzeża' : '<span class="o">obrzeże: brak danych</span>')+'</span>'+(k.obrzeze!=null&&k.obrzeze_zrodlo!=='wpisane'?' <span class="o">('+(k.obrzeze_zrodlo==='rozpiska'?'z rozpiski':'wg zamówienia – ilość zamówiona')+')</span>':'')+'</div>' : '';
     const czas = (k.start_at?'Start: <b>'+kr(k.start_at)+' '+godz(k.start_at)+'</b>':'')+(k.koniec_at?' · Koniec: <b>'+godz(k.koniec_at)+'</b>':'');
     return nag + '<div class="poz '+k.stan+'"><div class="k"><span class="nr">'+(i+1)+'</span>'+E(k.klient)+(k.miasto?' <span class="o">'+E(k.miasto)+'</span>':'')+'</div>' + obrz + (czas?'<div class="o">'+czas+'</div>':'')
       + '<div>'+term+(!cnc?(k.pociete?'<span class="tag ok">pocięte</span>':'<span class="tag late">jeszcze nie pocięte</span>'+(k.ciecie_plan?' <span class="o">cięcie planowane '+kr(k.ciecie_plan)+'</span>':'')):'')+(k.polysk?' <span class="tag due">połysk</span>':'')+'</div>'

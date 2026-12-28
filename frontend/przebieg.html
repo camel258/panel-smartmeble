@@ -141,7 +141,7 @@ async function kolejka(s){
       + '<td'+(k.spozniony?' style="color:#d6402b;font-weight:600"':'')+'>'+kr(k.termin)+'<div class="m">montaż '+kr(k.montaz)+'</div></td>'
       + '<td>'+({czeka:'czeka', w_toku:'w toku od '+godz(k.start_at), problem:'⚠ '+E(k.problem||'problem')}[k.stan]||E(k.stan))+(k.etap_nazwa?'<div class="m">etap: '+E(k.etap_nazwa)+(k.schnie?' · schnie do '+godz(k.schnie_do):'')+'</div>':'')+(k.osoby?'<div class="m">'+E(k.osoby)+'</div>':'')+'</td>'
       + '<td><input type="date" data-kd="'+k.id+'" value="'+E(k.plan_dzien||'')+'"></td>'
-      + (s==='oklejarka'?'<td><input type="text" data-km="'+k.id+'" value="'+E(k.obrzeze_mb??'')+'" placeholder="'+E(k.obrzeze_rozpiska!=null?Math.round(k.obrzeze_rozpiska):'')+'" title="Puste = z rozpiski" style="width:64px"></td>':'')
+      + (s==='oklejarka'?'<td><input type="text" data-km="'+k.id+'" value="'+E(k.obrzeze_mb??'')+'" placeholder="'+E(k.obrzeze_rozpiska!=null?Math.round(k.obrzeze_rozpiska):'')+'" title="Puste = z rozpiski albo z zamówienia (ilość zamówiona)" style="width:64px"></td>':'')
       + '<td><input type="text" data-kg="'+k.id+'" value="'+E(k.godz_szac||'')+'" style="width:52px"></td>'
       + '<td style="white-space:nowrap"><button class="b2" data-up="'+i+'">▲</button><button class="b2" data-dn="'+i+'">▼</button>'
       + (k.stan==='problem'?'<button class="b2" data-ka="cofnij" data-id="'+k.id+'">Rozwiązane</button>':'')

@@ -290,8 +290,10 @@ function przeb_kolejka(PDO $pdo, string $stan, bool $zakonczone = false): array 
     $k['schnie'] = $k['schnie_do'] && strtotime($k['schnie_do']) > time();
     $ch = przeb_checklista($pdo, (int)$k['order_id']);
     $k['pociete'] = (int)($ch['plyty_ciete']['is_done'] ?? 0) === 1;
-    $k['obrzeze_rozpiska'] = przeb_obrzeze_mb($pdo, (int)$k['order_id']);
-    $k['obrzeze'] = $k['obrzeze_mb'] !== null ? (float)$k['obrzeze_mb'] : $k['obrzeze_rozpiska'];
+    $oi = przeb_obrzeze_info($pdo, (int)$k['order_id']);
+    $k['obrzeze_rozpiska'] = $oi['mb'];
+    $k['obrzeze'] = $k['obrzeze_mb'] !== null ? (float)$k['obrzeze_mb'] : $oi['mb'];
+    $k['obrzeze_zrodlo'] = $k['obrzeze_mb'] !== null ? 'wpisane' : ($oi['zrodlo'] ?? 'brak danych');
   }
   return $o;
 }
@@ -730,16 +732,29 @@ function przeb_pytania_przypomnij(PDO $pdo, bool $proba = false): array {
   return $wynik;
 }
 
-/** Metry bieżące obrzeża zlecenia z listy materiałów (pozycje „obrzeże” z ilością w mb/m) – null, gdy brak danych. */
-function przeb_obrzeze_mb(PDO $pdo, int $oid): ?float {
+/** Metry bieżące obrzeża zlecenia: najpierw rozpiska / lista materiałów (ilość do oklejenia), potem zamówienia Dominiki z maili (ilość zamówiona).
+ *  Ten sam dekor z kilku maili (zamówienie, potwierdzenie, odpowiedź) liczony raz – największa ilość. Zwraca ['mb' => float|null, 'zrodlo' => 'rozpiska'|'zamówienie'|null]. */
+function przeb_obrzeze_info(PDO $pdo, int $oid): array {
   static $c = [];
-  if (array_key_exists($oid, $c)) return $c[$oid];
-  $st = $pdo->prepare("SELECT ilosc, nazwa FROM przeb_materialy WHERE order_id=? AND rodzaj='obrzeze' AND stan<>'anulowane'"); $st->execute([$oid]);
-  $suma = 0.0; $jest = false;
-  foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $m)
-    if (preg_match('/(\d+(?:[.,]\d+)?)\s*(mb|m\b|mtr|metr)/iu', (string)$m['ilosc'] . ' ' . (string)$m['nazwa'], $x)) { $suma += (float)str_replace(',', '.', $x[1]); $jest = true; }
-  return $c[$oid] = $jest ? round($suma, 1) : null;
+  if (isset($c[$oid])) return $c[$oid];
+  $zlicz = function (array $teksty): ?float {
+    $dek = [];
+    foreach ($teksty as $t) foreach (preg_split('/[;\n]+/u', (string)$t) as $seg) {
+      if (!preg_match('/obrze/iu', $seg)) continue;
+      if (!preg_match('/(\d+(?:[.,]\d+)?)\s*(mb|m\b|mtr|metr)/iu', $seg, $x)) continue;
+      $klucz = mb_strtolower(trim(preg_replace(['/(\d+(?:[.,]\d+)?)\s*(mb|m\b|mtr|metr\w*)/iu', '/obrze\w*|wąsk\w*|szerok\w*|[–\-:,.()]/iu', '/\s+/u'], ['', ' ', ' '], $seg)));
+      $dek[$klucz] = max($dek[$klucz] ?? 0, (float)str_replace(',', '.', $x[1]));
+    }
+    return $dek ? round(array_sum($dek), 1) : null;
+  };
+  $st = $pdo->prepare("SELECT CONCAT(COALESCE(nazwa,''),' ',COALESCE(ilosc,'')) FROM przeb_materialy WHERE order_id=? AND rodzaj='obrzeze' AND stan<>'anulowane'"); $st->execute([$oid]);
+  $mb = $zlicz(array_map(fn($t) => 'obrzeże ' . $t, $st->fetchAll(PDO::FETCH_COLUMN)));
+  if ($mb !== null) return $c[$oid] = ['mb' => $mb, 'zrodlo' => 'rozpiska'];
+  $st = $pdo->prepare("SELECT co FROM harm_dostawy WHERE order_id=? AND status<>'anulowane' AND co LIKE '%obrze%'"); $st->execute([$oid]);
+  $mb = $zlicz($st->fetchAll(PDO::FETCH_COLUMN));
+  return $c[$oid] = ['mb' => $mb, 'zrodlo' => $mb !== null ? 'zamówienie' : null];
 }
+function przeb_obrzeze_mb(PDO $pdo, int $oid): ?float { return przeb_obrzeze_info($pdo, $oid)['mb']; }
 /** Zmiana pozycji kolejki stanowiska: kolejność, planowany dzień, mb obrzeża, opis, szac. godziny. Zwraca stan sprzed (do cofnięcia). */
 function przeb_kolejka_ustaw(PDO $pdo, int $id, array $p): array {
   $k = przeb_kolejka_rek($pdo, $id);

@@ -80,7 +80,7 @@ function przeb_mcp_wykonaj(PDO $pdo, array $user, string $nazwa, array $a, strin
       case 'przebieg_kolejka':
         $s = (string)($a['stanowisko'] ?? '');
         $f = fn($k) => ['kolejka_id' => (int)$k['id'], 'zlecenie' => '#' . $k['order_id'] . ' ' . $k['klient'], 'montaz' => $k['montaz'], 'stan' => $k['stan'], 'etap' => $k['etap_nazwa'], 'termin' => $k['termin'], 'spozniony' => $k['spozniony'], 'przedmiot' => $k['przedmiot'],
-          'poz' => (int)$k['poz'], 'plan_dzien' => $k['plan_dzien'], 'obrzeze_mb' => $k['obrzeze'], 'obrzeze_zrodlo' => $k['obrzeze_mb'] !== null ? 'wpisane' : ($k['obrzeze'] !== null ? 'z rozpiski' : 'brak danych'), 'pociete' => $k['pociete'], 'ciecie_plan' => $k['ciecie_plan'],
+          'poz' => (int)$k['poz'], 'plan_dzien' => $k['plan_dzien'], 'obrzeze_mb' => $k['obrzeze'], 'obrzeze_zrodlo' => $k['obrzeze_zrodlo'], 'pociete' => $k['pociete'], 'ciecie_plan' => $k['ciecie_plan'],
           'start' => $k['start_at'], 'koniec' => $k['koniec_at'], 'osoby' => $k['osoby']];
         return ['kolejka' => array_map($f, przeb_kolejka($pdo, $s)), 'zrobione_3_dni' => array_map($f, przeb_kolejka($pdo, $s, true)), 'dzis' => date('Y-m-d'), 'normy' => przeb_normy($pdo),
           'uwaga' => 'Plik CNC Bartka nie jest jeszcze czytany automatycznie – ciecie_plan bywa pusty; wtedy pytaj, co jest pocięte albo kiedy będzie.'];
