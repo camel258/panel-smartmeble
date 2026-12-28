@@ -168,7 +168,7 @@ function mcp_narzedzia(): array {
     ['name' => 'harmonogram_dorobienie_zmien', 'description' => 'Zmiana pozycji do dorobienia (zapis od razu, ślad w dzienniku): stan nowe|zrobione|odrzucone, poprawka opisu, ilości, pilności lub zlecenia. Przeniesienie do modułu Poprawek zlecenia robi człowiek w panelu (zmienia status zlecenia).',
       'inputSchema' => ['type' => 'object', 'properties' => ['id' => ['type' => 'integer'], 'stan' => ['type' => 'string', 'enum' => ['nowe', 'zrobione', 'odrzucone']], 'zamowienie_id' => ['type' => 'integer'],
         'co' => ['type' => 'string'], 'opis' => ['type' => 'string'], 'ilosc' => ['type' => 'string'], 'pilne' => ['type' => 'boolean']], 'required' => ['id']]],
-    ['name' => 'harmonogram_whatsapp_napisz', 'description' => 'Wysyła wiadomość WhatsApp do montera (pracownik_id z „pracownicy”), podpisaną jako firma. Działa tylko, gdy monter pisał w ostatnich 24 h (zasada WhatsApp). Pisz krótko, w języku montera. Tylko na wyraźne polecenie użytkownika.',
+    ['name' => 'harmonogram_whatsapp_napisz', 'description' => 'WYSYŁA WIADOMOŚĆ WHATSAPP od panelu do osoby z listy numerów WhatsApp (pracownik_id z „pracownicy”: Daniel, monterzy, Wadim, Bartek i inni) – np. gdy Kamil każe „napisz Danielowi…”, „przypomnij Bartkowi…”. Działa, gdy ta osoba pisała do panelu w ostatnich 24 h (zasada WhatsApp); inaczej narzędzie zwróci błąd – wtedy zaproponuj sprawę w „Do zrobienia”. Pisz krótko, w języku odbiorcy, podpis: od kogo (np. „– Kamil przez panel”). Tylko na wyraźne polecenie użytkownika.',
       'inputSchema' => ['type' => 'object', 'properties' => ['pracownik_id' => ['type' => 'integer'], 'tresc' => ['type' => 'string']], 'required' => ['pracownik_id', 'tresc']]],
     ['name' => 'harmonogram_zlecenia', 'description' => 'Kolejka zleceń zmian w panelu (nowe funkcje, widoki, poprawki) – numer ZZ-NNNN, tytuł, kto zlecił, priorytet, status (nowe, w_realizacji, zrobione, odrzucone) i opis.',
       'inputSchema' => ['type' => 'object', 'properties' => ['status' => ['type' => 'string', 'description' => 'Filtr statusu; puste = wszystkie']]],
@@ -261,7 +261,7 @@ function mcp_harm(PDO $pdo, array $user, string $nazwa, array $a): array {
         $n = null;
         if (!empty($a['pracownik_id'])) { $st = $pdo->prepare('SELECT telefon FROM wa_numery WHERE user_id=? AND aktywny=1 LIMIT 1'); $st->execute([(int)$a['pracownik_id']]); $n = $st->fetchColumn() ?: null; }
         if (!$n) throw new McpBlad('Ten pracownik nie ma numeru WhatsApp w panelu (Harmonogram AI → WhatsApp – numery).');
-        try { return wa_napisz($pdo, $user, $n, (string)($a['tresc'] ?? ''), 'claude'); } catch (WaBlad $e) { throw new McpBlad($e->getMessage()); }
+        try { return wa_napisz($pdo, $user, $n, (string)($a['tresc'] ?? ''), $GLOBALS['harm_zrodlo'] ?? 'claude'); } catch (WaBlad $e) { throw new McpBlad($e->getMessage()); }
     }
   } catch (HarmBlad $e) { throw new McpBlad($e->getMessage()); }
   throw new McpBlad('Nieznane narzędzie.');

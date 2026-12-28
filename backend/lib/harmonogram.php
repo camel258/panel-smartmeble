@@ -507,7 +507,7 @@ function harm_opis_narzedzia(string $nazwa, string $d): string {
   return $tryb . $d;
 }
 
-const HARM_MCP_DOZWOLONE = ['pracownicy', 'zamowienia_szukaj', 'grafik', 'zestawienie_dni', 'przypisania', 'grafik_zmien', 'przypisania_zmien', 'statusy', 'zamowienie', 'zamowienia_zmien', 'uwagi_dodaj', 'historia'];
+const HARM_MCP_DOZWOLONE = ['pracownicy', 'zamowienia_szukaj', 'grafik', 'zestawienie_dni', 'przypisania', 'grafik_zmien', 'przypisania_zmien', 'statusy', 'zamowienie', 'zamowienia_zmien', 'uwagi_dodaj', 'historia', 'harmonogram_whatsapp_napisz'];
 
 function harm_narzedzia(): array {
   $o = [];
