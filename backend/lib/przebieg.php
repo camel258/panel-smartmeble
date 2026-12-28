@@ -211,6 +211,11 @@ function przeb_kroki(PDO $pdo, array $z, ?array $cache = null): array {
   elseif (str_starts_with($sn, 'rozpisane i zam')) $przed(['umowa', 'pomiar', 'rozpiska', 'zamowienie']);
   elseif (str_starts_with($sn, 'częściowo rozp')) { $przed(['umowa', 'pomiar']); $toku['rozpiska'] = true; }
   elseif (str_starts_with($sn, 'do rozpisania')) $przed(['umowa', 'pomiar']);
+  // skręcanie w grafiku warsztatu (dziś albo wcześniej) ⇒ skręcanie w toku, a cięcie i oklejanie musiały być zrobione
+  if (!$montazRuszyl && !$ok['skrecanie']) {
+    $gs = $pdo->prepare("SELECT COUNT(*) FROM work_schedule_entries WHERE order_id=? AND work_mode='workshop' AND work_date<=CURDATE()"); $gs->execute([$oid]);
+    if ((int)$gs->fetchColumn() > 0) { $przed(['umowa', 'pomiar', 'rozpiska', 'zamowienie', 'dostawa', 'ciecie', 'oklejanie']); $toku['skrecanie'] = true; }
+  }
   if ($montazRuszyl) { foreach (['umowa', 'pomiar', 'rozpiska', 'zamowienie', 'dostawa', 'ciecie', 'oklejanie', 'skrecanie'] as $k) $ok[$k] = true; if ($lakier) $ok['lakiernia'] = true; $toku['montaz'] = !$ok['montaz']; }
   // kroki wcześniejsze zaliczone, gdy późniejszy zrobiony (np. pocięte ⇒ materiał był)
   $kol10 = array_keys(PRZEB_KROKI);
