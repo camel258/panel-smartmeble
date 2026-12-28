@@ -940,6 +940,10 @@ async function loadOrderCore(){
   $('f_contract').value=(o.contract_date||'').substring(0,10);
   $('f_install').value=(o.install_date||'').substring(0,10);
   $('f_install_new').value=(o.install_date_new||'').substring(0,10);
+  // nowsze zlecenia (montaż od 14 dni wstecz albo bez daty, niezakończone): stare „Etapy produkcji” zastępuje sekcja „Przebieg zlecenia” – decyzja Kamila 28.12
+  { const m = String(o.install_date_new||o.install_date||'').substring(0,10), granica = new Date(Date.now()-14*864e5).toISOString().substring(0,10);
+    if(Number(o.is_finished||0)!==1 && (!m || m >= granica)){ const c = $('stagesCard');
+      if(c) c.innerHTML = '<div style="color:var(--muted);font-size:13px">Etapy produkcji są teraz w sekcji <a href="#przebieg" onclick="document.getElementById(\'przebiegCard\').scrollIntoView({behavior:\'smooth\'});return false">Przebieg zlecenia</a> na dole karty.</div>'; } }
   $('f_measure_to').value=(o.measure_due_date||'').substring(0,10);
   if($('f_finish_bucket')){
     const fy = Number(o.finished_bucket_year || 0);
