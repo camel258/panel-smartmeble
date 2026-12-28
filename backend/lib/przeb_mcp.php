@@ -19,6 +19,14 @@ function przeb_mcp_narzedzia(): array {
       'inputSchema' => ['type' => 'object', 'properties' => ['zamowienie_id' => ['type' => 'integer'], 'pozycja' => ['type' => 'string', 'enum' => PRZEB_MCP_POZYCJE], 'zrobione' => ['type' => 'boolean', 'default' => true]], 'required' => ['zamowienie_id', 'pozycja']]],
     ['name' => 'przebieg_kolejka', 'description' => 'Kolejka stanowiska (oklejarka, lakiernia, cnc): zlecenia w kolejności, stan (czeka, w_toku, problem), etap lakierni, termin i spóźnienie, oraz zrobione w ostatnich 3 dniach.',
       'inputSchema' => ['type' => 'object', 'properties' => ['stanowisko' => ['type' => 'string', 'enum' => array_keys(PRZEB_STANOWISKA)]], 'required' => ['stanowisko']], 'annotations' => $ro],
+    ['name' => 'przebieg_kolejka_ustaw', 'description' => 'GRAFIK STANOWISKA (np. oklejarki): ustawia planowany dzień, kolejność (poz – mniejsza = wcześniej), metry obrzeża i opis pozycji kolejki. Zasady planu oklejarki: oklejamy tylko to, co jest już pocięte (pociete=true) albo ma cięcie zaplanowane wcześniej (ciecie_plan z pliku CNC Bartka); kolejność wg terminu (montaż − norma oklejania); suma mb obrzeża na dzień ≤ wydajność oklejarki (norma oklejarka_mb_dzien; 0 = nieustalona – zapytaj Daniela). NAJPIERW pokaż propozycję w rozmowie (dzień → zlecenia, mb), zapisuj po zgodzie Daniela albo Kamila. Ekran przy maszynie od razu pokazuje nowy plan. Zapis w dzienniku, da się cofnąć.',
+      'inputSchema' => ['type' => 'object', 'properties' => ['zmiany' => ['type' => 'array', 'items' => ['type' => 'object', 'properties' => ['kolejka_id' => ['type' => 'integer'], 'plan_dzien' => ['type' => 'string', 'description' => 'RRRR-MM-DD, pusty = bez dnia'], 'poz' => ['type' => 'integer'], 'obrzeze_mb' => ['type' => 'number'], 'opis' => ['type' => 'string']], 'required' => ['kolejka_id']]]], 'required' => ['zmiany']]],
+    ['name' => 'przebieg_normy', 'description' => 'Normy przebiegu: ile dni przed montażem ma być zrobiony każdy krok (pomiar, rozpiska, zamowienie, dostawa, ciecie, oklejanie, lakiernia, skrecanie), schnięcie podkładu/lakieru w godzinach, wydajność oklejarki w mb obrzeża na dzień (0 = nieustalona).',
+      'inputSchema' => ['type' => 'object', 'properties' => new stdClass()], 'annotations' => $ro],
+    ['name' => 'przebieg_normy_zmien', 'description' => 'Zmienia normy przebiegu (Kamil albo Daniel; zapis od razu, ślad w dzienniku). normy: {klucz: liczba} – klucze jak w „przebieg_normy”.',
+      'inputSchema' => ['type' => 'object', 'properties' => ['normy' => ['type' => 'object']], 'required' => ['normy']]],
+    ['name' => 'przebieg_whatsapp_numer', 'description' => 'Dopisuje (albo poprawia) numer WhatsApp osoby, z którą panel ma pisać: telefon (z kierunkowym, np. 48600100200), pracownik_id z „pracownicy” (jeśli jest w panelu), nazwa z rolą (np. „Piotr Tułaza – kierownik E1”), język (pl, uk, ru, en), przypominaj=true dla głównych monterów – kierowników ekip (przypomnienie o raporcie dziennym 18:00). Tylko na polecenie Kamila albo Daniela.',
+      'inputSchema' => ['type' => 'object', 'properties' => ['telefon' => ['type' => 'string'], 'pracownik_id' => ['type' => 'integer'], 'nazwa' => ['type' => 'string'], 'jezyk' => ['type' => 'string'], 'przypominaj' => ['type' => 'boolean'], 'wylacz' => ['type' => 'boolean']], 'required' => ['telefon', 'nazwa']]],
     ['name' => 'przebieg_sprawy', 'description' => 'LISTA „DO ZROBIENIA” wdrożenia i firmy (sprawy otwarte: zadania, decyzje czekające na Kamila/Daniela, etapy budowy panelu). kto: kamil | daniel | obaj | claude. Czytaj na początku rozmowy o planowaniu i przypominaj o sprawach po terminie.',
       'inputSchema' => ['type' => 'object', 'properties' => ['z_zamknietymi' => ['type' => 'boolean', 'description' => 'także zrobione w ostatnich 14 dniach']]], 'annotations' => $ro],
     ['name' => 'przebieg_sprawa_dodaj', 'description' => 'Dopisuje sprawę do listy „Do zrobienia” (krótko: co, ewentualnie termin). Używaj, gdy w rozmowie pojawia się zadanie albo decyzja do podjęcia później.',
@@ -71,8 +79,44 @@ function przeb_mcp_wykonaj(PDO $pdo, array $user, string $nazwa, array $a, strin
         return ['ZAPISANO' => true, 'wpis_dziennika' => $wpis];
       case 'przebieg_kolejka':
         $s = (string)($a['stanowisko'] ?? '');
-        $f = fn($k) => ['kolejka_id' => (int)$k['id'], 'zlecenie' => '#' . $k['order_id'] . ' ' . $k['klient'], 'montaz' => $k['montaz'], 'stan' => $k['stan'], 'etap' => $k['etap_nazwa'], 'termin' => $k['termin'], 'spozniony' => $k['spozniony'], 'przedmiot' => $k['przedmiot']];
-        return ['kolejka' => array_map($f, przeb_kolejka($pdo, $s)), 'zrobione_3_dni' => array_map($f, przeb_kolejka($pdo, $s, true))];
+        $f = fn($k) => ['kolejka_id' => (int)$k['id'], 'zlecenie' => '#' . $k['order_id'] . ' ' . $k['klient'], 'montaz' => $k['montaz'], 'stan' => $k['stan'], 'etap' => $k['etap_nazwa'], 'termin' => $k['termin'], 'spozniony' => $k['spozniony'], 'przedmiot' => $k['przedmiot'],
+          'poz' => (int)$k['poz'], 'plan_dzien' => $k['plan_dzien'], 'obrzeze_mb' => $k['obrzeze'], 'obrzeze_zrodlo' => $k['obrzeze_mb'] !== null ? 'wpisane' : ($k['obrzeze'] !== null ? 'z rozpiski' : 'brak danych'), 'pociete' => $k['pociete'], 'ciecie_plan' => $k['ciecie_plan'],
+          'start' => $k['start_at'], 'koniec' => $k['koniec_at'], 'osoby' => $k['osoby']];
+        return ['kolejka' => array_map($f, przeb_kolejka($pdo, $s)), 'zrobione_3_dni' => array_map($f, przeb_kolejka($pdo, $s, true)), 'dzis' => date('Y-m-d'), 'normy' => przeb_normy($pdo),
+          'uwaga' => 'Plik CNC Bartka nie jest jeszcze czytany automatycznie – ciecie_plan bywa pusty; wtedy pytaj, co jest pocięte albo kiedy będzie.'];
+      case 'przebieg_kolejka_ustaw':
+        $przed = []; $opisy = []; $zl = [];
+        foreach (array_slice((array)($a['zmiany'] ?? []), 0, 200) as $z) {
+          $id = (int)($z['kolejka_id'] ?? 0);
+          $p = przeb_kolejka_ustaw($pdo, $id, array_intersect_key($z, array_flip(['plan_dzien', 'poz', 'obrzeze_mb', 'opis'])));
+          if (!$p) continue;
+          $k = przeb_kolejka_rek($pdo, $id); $przed[$id] = $p; $zl[] = (int)$k['order_id'];
+          $opisy[] = harm_klient($pdo, (int)$k['order_id']) . ': ' . implode(', ', array_map(fn($x) => $x . ' ' . ($k[$x] ?? '–'), array_keys($p)));
+        }
+        if (!$przed) return ['ZAPISANO' => false, 'informacja' => 'Brak zmian.'];
+        $wpis = harm_zmiana_zapisz($pdo, $user, $zrodlo, 'kolejka', 'Plan stanowiska: ' . count($przed) . ' poz.', $opisy, 'przeb_kol', null, $zl, $przed);
+        return ['ZAPISANO' => true, 'zmiany' => $opisy, 'wpis_dziennika' => $wpis];
+      case 'przebieg_normy':
+        return ['normy' => przeb_normy($pdo), 'opis' => 'Liczby kroków = dni przed montażem; *_h = godziny; oklejarka_mb_dzien = mb obrzeża dziennie (0 = nieustalona).'];
+      case 'przebieg_normy_zmien':
+        $n = [];
+        foreach ((array)($a['normy'] ?? []) as $k => $v) if (array_key_exists($k, PRZEB_NORMY_DOMYSLNE)) $n[$k] = max(0, min(str_ends_with($k, '_dzien') ? 20000 : 120, (int)round((float)$v)));
+        if (!$n) throw new HarmBlad('Podaj normy z listy: ' . implode(', ', array_keys(PRZEB_NORMY_DOMYSLNE)));
+        $stare = przeb_normy($pdo);
+        harm_stan_zapisz($pdo, 'przeb_normy', json_encode(array_merge($stare, $n)));
+        $wpis = harm_zmiana_zapisz($pdo, $user, $zrodlo, 'normy', 'Normy przebiegu: ' . implode(', ', array_map(fn($k, $v) => "$k {$stare[$k]} → $v", array_keys($n), $n)), [], null, null, [], $stare);
+        return ['ZAPISANO' => true, 'normy' => przeb_normy($pdo), 'wpis_dziennika' => $wpis];
+      case 'przebieg_whatsapp_numer':
+        $tel = preg_replace('/\D/', '', (string)($a['telefon'] ?? ''));
+        if (strlen($tel) === 9) $tel = '48' . $tel;
+        if (strlen($tel) < 11 || strlen($tel) > 15) throw new HarmBlad('Numer w formacie z kierunkowym, np. 48600100200.');
+        $uidP = (int)($a['pracownik_id'] ?? 0) ?: null;
+        if ($uidP) { $st = $pdo->prepare('SELECT id FROM users WHERE id=?'); $st->execute([$uidP]); if (!$st->fetchColumn()) throw new HarmBlad('Nie ma pracownika ' . $uidP); }
+        $jez = preg_match('/^[a-z]{2}$/', (string)($a['jezyk'] ?? '')) ? $a['jezyk'] : 'pl';
+        $pdo->prepare('INSERT INTO wa_numery(telefon,user_id,nazwa,jezyk,aktywny,przypominaj,utworzono) VALUES(?,?,?,?,?,?,NOW()) ON DUPLICATE KEY UPDATE user_id=VALUES(user_id), nazwa=VALUES(nazwa), jezyk=VALUES(jezyk), aktywny=VALUES(aktywny), przypominaj=VALUES(przypominaj)')
+          ->execute([$tel, $uidP, mb_substr(trim((string)$a['nazwa']), 0, 120), $jez, empty($a['wylacz']) ? 1 : 0, !empty($a['przypominaj']) ? 1 : 0]);
+        $wpis = harm_zmiana_zapisz($pdo, $user, $zrodlo, 'whatsapp', 'Numer WhatsApp: ' . mb_substr(trim((string)$a['nazwa']), 0, 120) . (!empty($a['wylacz']) ? ' (wyłączony)' : ''));
+        return ['ZAPISANO' => true, 'wpis_dziennika' => $wpis];
       case 'przebieg_sprawy':
         $w = !empty($a['z_zamknietymi']) ? "stan='otwarta' OR zamknieto >= NOW() - INTERVAL 14 DAY" : "stan='otwarta'";
         return ['sprawy' => $pdo->query("SELECT id, tresc, kto, termin, stan, zrodlo, DATE_FORMAT(utworzono,'%Y-%m-%d') dodano, DATE_FORMAT(zamknieto,'%Y-%m-%d') zamknieto, zamknal FROM przeb_sprawy WHERE $w ORDER BY stan='otwarta' DESC, termin IS NULL, termin, id")->fetchAll(PDO::FETCH_ASSOC),
@@ -114,6 +158,8 @@ function przeb_mcp_cofnij(PDO $pdo, array $user, array $z): void {
     [$oid, $kod] = explode(':', (string)$z['ref'], 2);
     if ($b['is_done'] === null) $pdo->prepare('DELETE FROM order_checklists WHERE order_id=? AND item_code=?')->execute([(int)$oid, $kod]);
     else przeb_checklista_ustaw($pdo, (int)$oid, $kod, (bool)$b['is_done'], $user['full_name'] . ' (cofnięcie)', (int)$user['id']);
+  } elseif ($z['ref_typ'] === 'przeb_kol') {
+    foreach ($b as $id => $p) if ($p) przeb_kolejka_ustaw($pdo, (int)$id, $p);
   } elseif ($z['ref_typ'] === 'przeb_sprawa') {
     if (!empty($b['nowa'])) $pdo->prepare('DELETE FROM przeb_sprawy WHERE id=?')->execute([(int)$z['ref']]);
     else $pdo->prepare('UPDATE przeb_sprawy SET stan=?, zamknieto=?, zamknal=? WHERE id=?')->execute([$b['stan'], $b['zamknieto'], $b['zamknal'], (int)$z['ref']]);

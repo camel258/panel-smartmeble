@@ -154,9 +154,8 @@ try {
     if ($s === 'lakiernia') przeb_zlecenie_ustaw($pdo, $oid, ['lakier' => 1]);
     json_ok(['ok' => true]);
   }
-  if ($akcja === 'kolejka_ustaw') {   // opis, szacowany czas
-    $p = []; if (array_key_exists('opis', $body)) $p['opis'] = mb_substr(trim((string)$body['opis']), 0, 300) ?: null; if (array_key_exists('godz_szac', $body)) $p['godz_szac'] = $body['godz_szac'] === '' ? null : (float)$body['godz_szac'];
-    if ($p) $pdo->prepare('UPDATE przeb_kolejka SET ' . implode(',', array_map(fn($k) => "$k=?", array_keys($p))) . ' WHERE id=?')->execute(array_merge(array_values($p), [(int)($body['id'] ?? 0)]));
+  if ($akcja === 'kolejka_ustaw') {   // opis, szacowany czas, planowany dzień, mb obrzeża
+    przeb_kolejka_ustaw($pdo, (int)($body['id'] ?? 0), array_intersect_key($body, array_flip(['opis', 'godz_szac', 'plan_dzien', 'obrzeze_mb'])));
     json_ok(['ok' => true]);
   }
   if ($akcja === 'kolejka_usun') { $pdo->prepare('DELETE FROM przeb_kolejka WHERE id=?')->execute([(int)($body['id'] ?? 0)]); json_ok(['ok' => true]); }
@@ -168,7 +167,7 @@ try {
   if ($akcja === 'stanowisko_wylacz') { acc_require_admin($me); $pdo->prepare('UPDATE przeb_stanowiska SET aktywny=? WHERE id=?')->execute([empty($body['wlacz']) ? 0 : 1, (int)($body['id'] ?? 0)]); json_ok(['ok' => true]); }
   if ($akcja === 'normy_zapisz') {
     acc_require_admin($me);
-    $n = []; foreach (PRZEB_NORMY_DOMYSLNE as $k => $v) if (isset($body['normy'][$k])) $n[$k] = max(0, min(120, (int)$body['normy'][$k]));
+    $n = []; foreach (PRZEB_NORMY_DOMYSLNE as $k => $v) if (isset($body['normy'][$k])) $n[$k] = max(0, min(str_ends_with($k, '_dzien') ? 20000 : 120, (int)$body['normy'][$k]));
     harm_stan_zapisz($pdo, 'przeb_normy', json_encode(array_merge(przeb_normy($pdo), $n)));
     harm_zmiana_zapisz($pdo, $me, 'panel', 'normy', 'Normy przebiegu zlecenia: ' . implode(', ', array_map(fn($k, $v) => "$k $v", array_keys($n), $n)));
     json_ok(['ok' => true, 'normy' => przeb_normy($pdo)]);

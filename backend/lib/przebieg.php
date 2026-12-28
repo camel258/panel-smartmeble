@@ -9,7 +9,7 @@ require_once __DIR__ . '/access.php';
 require_once __DIR__ . '/api_helpers.php';
 
 const PRZEB_NORMY_DOMYSLNE = ['pomiar' => 28, 'rozpiska' => 21, 'zamowienie' => 20, 'dostawa' => 14, 'ciecie' => 10, 'oklejanie' => 7, 'lakiernia' => 7, 'skrecanie' => 1,
-  'schniecie_podkladu_h' => 24, 'schniecie_lakieru_h' => 48];
+  'schniecie_podkladu_h' => 24, 'schniecie_lakieru_h' => 48, 'oklejarka_mb_dzien' => 0];
 const PRZEB_KROKI = [
   'umowa' => ['Umowa', 'podpisujący'], 'pomiar' => ['Pomiar', 'mierzący'], 'rozpiska' => ['Rozpiska', 'technolog'], 'zamowienie' => ['Zamówienie', 'Dominika'],
   'dostawa' => ['Dostawa', 'Dominika'], 'ciecie' => ['Cięcie CNC', 'Bartek'], 'oklejanie' => ['Oklejanie', 'oklejarka'], 'lakiernia' => ['Lakiernia', 'lakiernia'],
@@ -51,6 +51,9 @@ function przeb_schemat(PDO $pdo): void {
     tresc VARCHAR(1000) NOT NULL, do_user_id INT UNSIGNED NULL, stan VARCHAR(12) NOT NULL DEFAULT 'otwarte', odpowiedz TEXT NULL, odp_kto VARCHAR(120) NULL, odp_kiedy DATETIME NULL,
     utworzono DATETIME NOT NULL, KEY (order_id), KEY (stan))$t");
   $pdo->exec("CREATE TABLE IF NOT EXISTS przeb_alerty (klucz VARCHAR(120) PRIMARY KEY, kiedy DATETIME NOT NULL)$t");
+  // ekran oklejarki (28.12): planowany dzień i metry obrzeża na pozycji kolejki
+  $kol = $pdo->query("SHOW COLUMNS FROM przeb_kolejka")->fetchAll(PDO::FETCH_COLUMN);
+  if (!in_array('plan_dzien', $kol, true)) $pdo->exec('ALTER TABLE przeb_kolejka ADD plan_dzien DATE NULL AFTER poz, ADD obrzeze_mb DECIMAL(7,1) NULL AFTER godz_szac');
   // sprawy otwarte wdrożenia (przypominajka dla Kamila/Daniela – codziennie w porannym mailu, zakładka „Do zrobienia”)
   $pdo->exec("CREATE TABLE IF NOT EXISTS przeb_sprawy (id INT AUTO_INCREMENT PRIMARY KEY, tresc VARCHAR(500) NOT NULL, kto VARCHAR(20) NOT NULL DEFAULT 'kamil',
     termin DATE NULL, stan VARCHAR(12) NOT NULL DEFAULT 'otwarta', zrodlo VARCHAR(60) NULL, utworzono DATETIME NOT NULL, zamknieto DATETIME NULL, zamknal VARCHAR(120) NULL, INDEX(stan))$t");
@@ -276,7 +279,7 @@ function przeb_kolejka(PDO $pdo, string $stan, bool $zakonczone = false): array 
   $st = $pdo->prepare("SELECT k.*, TRIM(CONCAT(COALESCE(o.client_first_name,''),' ',COALESCE(o.client_last_name,''))) klient, o.install_city miasto, o.item_description przedmiot,
     COALESCE(o.install_date_new,o.install_date) montaz, pz.polysk, pz.ciecie_plan FROM przeb_kolejka k JOIN orders o ON o.id=k.order_id LEFT JOIN przeb_zlecenia pz ON pz.order_id=k.order_id
     WHERE k.stanowisko=? AND " . ($zakonczone ? "k.koniec_at >= NOW() - INTERVAL 3 DAY AND k.stan='skonczone'" : "k.stan<>'skonczone'") . "
-    ORDER BY FIELD(k.stan,'w_toku','problem','czeka'), k.poz, montaz");
+    ORDER BY FIELD(k.stan,'w_toku','problem','czeka'), k.plan_dzien IS NULL, k.plan_dzien, k.poz, montaz");
   $st->execute([$stan]);
   $o = $st->fetchAll(PDO::FETCH_ASSOC);
   foreach ($o as &$k) {
@@ -287,6 +290,8 @@ function przeb_kolejka(PDO $pdo, string $stan, bool $zakonczone = false): array 
     $k['schnie'] = $k['schnie_do'] && strtotime($k['schnie_do']) > time();
     $ch = przeb_checklista($pdo, (int)$k['order_id']);
     $k['pociete'] = (int)($ch['plyty_ciete']['is_done'] ?? 0) === 1;
+    $k['obrzeze_rozpiska'] = przeb_obrzeze_mb($pdo, (int)$k['order_id']);
+    $k['obrzeze'] = $k['obrzeze_mb'] !== null ? (float)$k['obrzeze_mb'] : $k['obrzeze_rozpiska'];
   }
   return $o;
 }
@@ -697,4 +702,54 @@ function przeb_piatek(PDO $pdo): string {
   if ($kroki) $h .= '<p>Najczęściej spóźniony krok: ' . implode(', ', array_map(fn($k, $n) => PRZEB_KROKI[$k][0] . ' (' . $n . ')', array_keys($kroki), $kroki)) . '.</p>';
   $h .= '<p>Oklejarka w tym tygodniu: <b>' . (int)$okl['n'] . '</b> zleceń' . ($okl['h'] ? ', średnio ' . $okl['h'] . ' h na zlecenie' : '') . '.</p>';
   return $h;
+}
+
+/** Przypomnienie o pytaniach z umów bez odpowiedzi – mail co 2 dni (decyzja Kamila 28.12: pytania zostają w panelu + mail, bez odpowiedzi → przypomnienie co 2 dni). */
+function przeb_pytania_przypomnij(PDO $pdo, bool $proba = false): array {
+  $st = $pdo->query("SELECT p.id, p.order_id, p.tresc, p.rodzaj, p.do_user_id, DATE_FORMAT(p.utworzono,'%Y-%m-%d') dodano, TRIM(CONCAT(COALESCE(o.client_first_name,''),' ',COALESCE(o.client_last_name,''))) klient
+    FROM przeb_pytania p JOIN orders o ON o.id=p.order_id WHERE p.stan='otwarte' AND p.do_user_id IS NOT NULL AND p.utworzono <= NOW() - INTERVAL 2 DAY AND COALESCE(o.is_deleted,0)=0 ORDER BY p.do_user_id, p.order_id, p.id");
+  $wg = []; foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $p) $wg[(int)$p['do_user_id']][] = $p;
+  $wynik = []; $okres = intdiv((int)(time() / 86400), 2);
+  foreach ($wg as $uid => $lista) {
+    $u = harm_uzytkownik($pdo, $uid); if (!$u || !$u['email'] || !(int)$u['is_active']) continue;
+    $klucz = 'pyt-przyp-' . $uid . '-' . $okres;
+    if ($proba) { $wynik[] = $u['full_name'] . ': ' . count($lista); continue; }
+    $ins = $pdo->prepare('INSERT IGNORE INTO przeb_alerty(klucz,kiedy) VALUES(?,NOW())'); $ins->execute([$klucz]); if (!$ins->rowCount()) continue;
+    $kier = in_array($uid, harm_dozwoleni(), true);
+    $h = '<p>Te pytania z umów czekają na odpowiedź dłużej niż 2 dni. Odpowiedz na karcie zlecenia (sekcja Przebieg)' . ($kier ? ' albo po prostu odpisz na tego maila, np. „pytanie 12: …”' : '') . '.</p>';
+    $poZl = []; foreach ($lista as $p) $poZl[$p['order_id']][] = $p;
+    foreach ($poZl as $oid => $pp) {
+      $h .= '<h3 style="font-size:16px;margin:14px 0 4px"><a href="' . htmlspecialchars(przeb_link_karty((int)$oid)) . '">#' . (int)$oid . ' ' . htmlspecialchars($pp[0]['klient']) . '</a></h3><ul style="margin:0 0 8px;padding-left:20px">';
+      foreach ($pp as $p) $h .= '<li><b>[pytanie ' . (int)$p['id'] . ']</b> ' . ($p['rodzaj'] === 'klient' ? '<i>(do klienta)</i> ' : '') . htmlspecialchars($p['tresc']) . ' <span style="color:#888">– od ' . date('d.m', strtotime($p['dodano'])) . '</span></li>';
+      $h .= '</ul>';
+    }
+    $temat = 'Przypomnienie – pytania do umów bez odpowiedzi (' . count($lista) . ') – Przebieg zleceń';
+    $ok = (bool)@smtp_send($u['email'], envv('SMTP_FROM', 'powiadomienia@smartmeble.pl'), 'Panel – Przebieg zleceń', $temat, przeb_mail_html($temat, $h . ($kier && function_exists('harm_mail_stopka_odpowiedzi') ? harm_mail_stopka_odpowiedzi() : '')), $kier && function_exists('harm_odpowiedzi_adres') ? harm_odpowiedzi_adres() : null);
+    $wynik[] = $u['full_name'] . ': ' . count($lista) . ($ok ? ' wysłano' : ' BŁĄD');
+  }
+  return $wynik;
+}
+
+/** Metry bieżące obrzeża zlecenia z listy materiałów (pozycje „obrzeże” z ilością w mb/m) – null, gdy brak danych. */
+function przeb_obrzeze_mb(PDO $pdo, int $oid): ?float {
+  static $c = [];
+  if (array_key_exists($oid, $c)) return $c[$oid];
+  $st = $pdo->prepare("SELECT ilosc, nazwa FROM przeb_materialy WHERE order_id=? AND rodzaj='obrzeze' AND stan<>'anulowane'"); $st->execute([$oid]);
+  $suma = 0.0; $jest = false;
+  foreach ($st->fetchAll(PDO::FETCH_ASSOC) as $m)
+    if (preg_match('/(\d+(?:[.,]\d+)?)\s*(mb|m\b|mtr|metr)/iu', (string)$m['ilosc'] . ' ' . (string)$m['nazwa'], $x)) { $suma += (float)str_replace(',', '.', $x[1]); $jest = true; }
+  return $c[$oid] = $jest ? round($suma, 1) : null;
+}
+/** Zmiana pozycji kolejki stanowiska: kolejność, planowany dzień, mb obrzeża, opis, szac. godziny. Zwraca stan sprzed (do cofnięcia). */
+function przeb_kolejka_ustaw(PDO $pdo, int $id, array $p): array {
+  $k = przeb_kolejka_rek($pdo, $id);
+  $pola = [];
+  if (array_key_exists('poz', $p)) $pola['poz'] = (int)$p['poz'];
+  if (array_key_exists('plan_dzien', $p)) { $d = (string)$p['plan_dzien']; if ($d !== '' && !preg_match('/^\d{4}-\d{2}-\d{2}$/', $d)) throw new PrzebBlad('Dzień w formacie RRRR-MM-DD.'); $pola['plan_dzien'] = $d ?: null; }
+  if (array_key_exists('obrzeze_mb', $p)) $pola['obrzeze_mb'] = $p['obrzeze_mb'] === '' || $p['obrzeze_mb'] === null ? null : max(0, min(99999, (float)str_replace(',', '.', (string)$p['obrzeze_mb'])));
+  if (array_key_exists('opis', $p)) $pola['opis'] = mb_substr(trim((string)$p['opis']), 0, 300) ?: null;
+  if (array_key_exists('godz_szac', $p)) $pola['godz_szac'] = $p['godz_szac'] === '' || $p['godz_szac'] === null ? null : (float)$p['godz_szac'];
+  if (!$pola) return [];
+  $pdo->prepare('UPDATE przeb_kolejka SET ' . implode(',', array_map(fn($x) => "$x=?", array_keys($pola))) . ' WHERE id=?')->execute(array_merge(array_values($pola), [$id]));
+  return array_intersect_key($k, $pola);
 }

@@ -59,6 +59,7 @@ if ($tryb === 'biezace') {
 }
 
 if ($tryb === 'poranek') {
+  foreach (przeb_pytania_przypomnij($pdo, $proba) as $w) $log('pytania z umów – przypomnienie → ' . $w);
   $listy = przeb_poranek($pdo);
   if ((int)date('N') === 5) {
     $p = przeb_piatek($pdo);

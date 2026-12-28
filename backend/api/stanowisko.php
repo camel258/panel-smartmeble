@@ -19,10 +19,10 @@ try {
     $zrob = przeb_kolejka($pdo, $s['rodzaj'], true);
     $pole = fn(array $k) => ['id' => (int)$k['id'], 'klient' => $k['klient'], 'miasto' => $k['miasto'], 'przedmiot' => $k['przedmiot'], 'opis' => $k['opis'], 'stan' => $k['stan'],
       'etap' => $k['etap'], 'etap_nazwa' => $k['etap_nazwa'], 'schnie_do' => $k['schnie_do'], 'schnie' => $k['schnie'], 'start_at' => $k['start_at'], 'koniec_at' => $k['koniec_at'],
-      'termin' => $k['termin'], 'spozniony' => $k['spozniony'], 'montaz' => $k['montaz'], 'problem' => $k['problem'], 'pociete' => $k['pociete'], 'polysk' => (int)($k['polysk'] ?? 0), 'godz_szac' => $k['godz_szac']];
+      'termin' => $k['termin'], 'spozniony' => $k['spozniony'], 'montaz' => $k['montaz'], 'problem' => $k['problem'], 'pociete' => $k['pociete'], 'polysk' => (int)($k['polysk'] ?? 0), 'godz_szac' => $k['godz_szac'], 'plan_dzien' => $k['plan_dzien'], 'obrzeze' => $k['obrzeze'], 'obrzeze_z_rozpiski' => $k['obrzeze_mb'] === null && $k['obrzeze'] !== null, 'ciecie_plan' => $k['ciecie_plan']];
     $prac = $pdo->query("SELECT u.full_name FROM users u JOIN roles r ON r.id=u.role_id WHERE COALESCE(u.is_active,1)=1 AND (LOWER(r.name) LIKE '%pracownik%' OR LOWER(r.name) LIKE '%monter%') AND u.full_name NOT LIKE '%test%' ORDER BY u.full_name")->fetchAll(PDO::FETCH_COLUMN);
     json_ok(['stanowisko' => ['nazwa' => $s['nazwa'], 'rodzaj' => $s['rodzaj']], 'osoby' => $osoby, 'pracownicy' => $prac, 'teraz' => date('Y-m-d H:i:s'),
-      'kolejka' => array_map($pole, array_slice($kol, 0, 25)), 'zrobione' => array_map($pole, array_slice($zrob, 0, 10)), 'etapy_lakier' => PRZEB_ETAPY_LAKIER]);
+      'kolejka' => array_map($pole, array_slice($kol, 0, 25)), 'zrobione' => array_map($pole, array_slice($zrob, 0, 10)), 'etapy_lakier' => PRZEB_ETAPY_LAKIER, 'dzis' => date('Y-m-d'), 'mb_dzien' => (int)przeb_normy($pdo)['oklejarka_mb_dzien']]);
   }
   $akcja = (string)($body['akcja'] ?? '');
   if ($akcja === 'osoby') {

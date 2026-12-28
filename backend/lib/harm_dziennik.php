@@ -48,7 +48,7 @@ function harm_zmiany_lista(PDO $pdo, array $f): array {
   $st->execute($p);
   $r = $st->fetchAll(PDO::FETCH_ASSOC);
   foreach ($r as &$x) { $x['zmiany'] = json_decode((string)$x['zmiany_json'], true) ?: []; unset($x['zmiany_json']); $x['zrodlo_nazwa'] = HARM_ZRODLA[$x['zrodlo']] ?? $x['zrodlo'];
-    $x['mozna_cofnac'] = !$x['cofnieto'] && in_array($x['ref_typ'], ['mcp', 'harm', 'dostawa', 'przeb_cl', 'przeb_sprawa'], true); }
+    $x['mozna_cofnac'] = !$x['cofnieto'] && in_array($x['ref_typ'], ['mcp', 'harm', 'dostawa', 'przeb_cl', 'przeb_sprawa', 'przeb_kol'], true); }
   return $r;
 }
 /** Cofnięcie wpisu dziennika (paczka konektora, propozycja Harmonogramu albo ręczne przypisanie maila). */
@@ -62,7 +62,7 @@ function harm_zmiana_cofnij(PDO $pdo, array $user, int $id, string $zrodlo): arr
   elseif ($z['ref_typ'] === 'dostawa') {
     $b = json_decode((string)$z['przed_json'], true);
     $pdo->prepare('UPDATE harm_dostawy SET order_id=?, przypisanie=?, zmieniono=NOW() WHERE id=?')->execute([$b['order_id'], $b['przypisanie'], (int)$z['ref']]);
-  } elseif (in_array($z['ref_typ'], ['przeb_cl', 'przeb_sprawa'], true)) { require_once __DIR__ . '/przeb_mcp.php'; przeb_mcp_cofnij($pdo, $user, $z);
+  } elseif (in_array($z['ref_typ'], ['przeb_cl', 'przeb_sprawa', 'przeb_kol'], true)) { require_once __DIR__ . '/przeb_mcp.php'; przeb_mcp_cofnij($pdo, $user, $z);
   } else throw new HarmBlad('Tej zmiany nie da się cofnąć automatycznie.');
   $pdo->prepare('UPDATE harm_zmiany SET cofnieto=NOW(), cofnal=? WHERE id=?')->execute([$user['full_name'], $id]);
   harm_zmiana_zapisz($pdo, $user, $zrodlo, 'cofniecie', 'Cofnięto: ' . $z['opis'] . ' (wpis ' . $id . ')', $info ? array_map(fn($x) => 'pominięto: ' . (is_scalar($x) ? $x : json_encode($x, JSON_UNESCAPED_UNICODE)), $info) : [], null, null, array_filter(explode(',', (string)$z['zlecenia'])));

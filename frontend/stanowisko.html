@@ -26,6 +26,9 @@ main{padding:14px 18px;display:grid;gap:12px;grid-template-columns:repeat(auto-f
 .tag{display:inline-block;font-size:15px;font-weight:700;padding:2px 10px;border-radius:9px;margin-right:6px}
 .tag.late{background:var(--late)}.tag.due{background:var(--due);color:#1a1200}.tag.ok{background:var(--ok)}
 .nr{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;background:var(--line);font-weight:700;margin-right:8px;font-size:17px}
+.dz{grid-column:1/-1;display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;margin:8px 2px 0;font-size:22px;font-weight:700;border-bottom:2px solid var(--line);padding-bottom:6px}
+.dz .o{font-weight:400}
+.mb{font-size:22px;font-weight:700;color:#ffd27a}
 .pusto{padding:40px;text-align:center;color:var(--mute);font-size:22px}
 .zrob{padding:0 18px 20px;color:var(--mute);font-size:16px}
 dialog{background:var(--card);color:var(--ink);border:2px solid var(--line);border-radius:18px;padding:20px;width:min(94vw,720px)}
@@ -70,7 +73,13 @@ function rysuj(){
   $('nazwa').textContent = s.nazwa; document.title = s.nazwa + ' – Smart Meble';
   $('osoby').textContent = D.osoby ? 'Dziś: '+D.osoby : 'Nie wybrano osób';
   if(!D.kolejka.length){ $('lista').innerHTML = '<div class="pusto">Kolejka pusta – nic nie czeka. Kolejność ustala Daniel.</div>'; }
-  else $('lista').innerHTML = D.kolejka.map((k,i)=>{
+  else { let ost = null; const sumy = {}; D.kolejka.forEach(k=>{ const g = k.plan_dzien||''; sumy[g] = (sumy[g]||0) + (Number(k.obrzeze)||0); });
+  $('lista').innerHTML = D.kolejka.map((k,i)=>{
+    let nag = '';
+    if(!cnc && !lak && (k.plan_dzien||'') !== ost){ ost = k.plan_dzien||''; const g = ost;
+      const nazwa = !g ? 'Bez ustalonego dnia' : g===D.dzis ? 'Dziś – '+kr(g) : g < D.dzis ? 'Zaległe – plan był na '+kr(g) : kr(g);
+      const mb = sumy[g] ? Math.round(sumy[g])+' mb obrzeża' : '';
+      nag = '<div class="dz">'+E(nazwa)+(mb?' <span class="mb">'+mb+'</span>':'')+(g && D.mb_dzien ? ' <span class="o">/ wydajność '+D.mb_dzien+' mb dziennie</span>':'')+'</div>'; }
     const schnie = k.schnie && k.schnie_do;
     let stan = k.stan==='w_toku' ? (lak ? 'Etap: '+E(k.etap_nazwa||'')+(schnie?' – schnie do '+E(String(k.schnie_do).slice(8,10)+'.'+String(k.schnie_do).slice(5,7)+' '+godz(k.schnie_do)):'') : 'W toku od '+godz(k.start_at))
       : k.stan==='problem' ? '⚠ Problem: '+E(k.problem||'') : (lak && k.etap ? 'Czeka – etap: '+E(k.etap_nazwa||'') : 'Czeka');
@@ -82,12 +91,14 @@ function rysuj(){
     } else if(k.stan==='w_toku') przyc = '<button class="konc" data-a="skonczone" data-id="'+k.id+'">SKOŃCZONE</button>';
     else przyc = '<button class="zacz" data-a="zaczynam" data-id="'+k.id+'">ZACZYNAM</button>';
     przyc += '<button class="prob" data-a="problem" data-id="'+k.id+'">PROBLEM</button>';
-    return '<div class="poz '+k.stan+'"><div class="k"><span class="nr">'+(i+1)+'</span>'+E(k.klient)+(k.miasto?' <span class="o">'+E(k.miasto)+'</span>':'')+'</div>'
-      + '<div>'+term+(!cnc?(k.pociete?'<span class="tag ok">pocięte</span>':'<span class="o">jeszcze nie pocięte</span>'):'')+(k.polysk?' <span class="tag due">połysk</span>':'')+'</div>'
+    const obrz = !lak && !cnc ? '<div><span class="mb">'+(k.obrzeze!=null ? Math.round(k.obrzeze)+' mb obrzeża' : '<span class="o">obrzeże: brak danych</span>')+'</span>'+(k.obrzeze_z_rozpiski?' <span class="o">(z rozpiski)</span>':'')+'</div>' : '';
+    const czas = (k.start_at?'Start: <b>'+kr(k.start_at)+' '+godz(k.start_at)+'</b>':'')+(k.koniec_at?' · Koniec: <b>'+godz(k.koniec_at)+'</b>':'');
+    return nag + '<div class="poz '+k.stan+'"><div class="k"><span class="nr">'+(i+1)+'</span>'+E(k.klient)+(k.miasto?' <span class="o">'+E(k.miasto)+'</span>':'')+'</div>' + obrz + (czas?'<div class="o">'+czas+'</div>':'')
+      + '<div>'+term+(!cnc?(k.pociete?'<span class="tag ok">pocięte</span>':'<span class="tag late">jeszcze nie pocięte</span>'+(k.ciecie_plan?' <span class="o">cięcie planowane '+kr(k.ciecie_plan)+'</span>':'')):'')+(k.polysk?' <span class="tag due">połysk</span>':'')+'</div>'
       + (k.przedmiot||k.opis ? '<div class="o">'+E(k.przedmiot||'')+(k.opis?' · <b style="color:var(--ink)">'+E(k.opis)+'</b>':'')+'</div>' : '')
       + '<div class="st">'+stan+'</div><div class="przyc">'+przyc+'</div></div>';
-  }).join('');
-  $('zrob').innerHTML = D.zrobione.length ? 'Ostatnio skończone: '+D.zrobione.map(k=>E(k.klient)+' ('+kr(k.koniec_at)+' '+godz(k.koniec_at)+')').join(' · ') : '';
+  }).join(''); }
+  $('zrob').innerHTML = D.zrobione.length ? 'Ostatnio skończone: '+D.zrobione.map(k=>E(k.klient)+' ('+kr(k.koniec_at)+' '+(k.start_at?godz(k.start_at)+'–':'')+godz(k.koniec_at)+(k.obrzeze!=null&&!lak&&!cnc?', '+Math.round(k.obrzeze)+' mb':'')+')').join(' · ') : '';
 }
 async function laduj(){
   clearTimeout(timer);

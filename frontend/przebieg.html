@@ -124,6 +124,8 @@ $('widok').addEventListener('change', e=>{
   const t = e.target;
   if(t.dataset.m) rob(()=>apiPost(API,{akcja:'material_zapisz', id:Number(t.dataset.m), [t.dataset.p]:t.value}));
   if(t.dataset.kg) rob(()=>apiPost(API,{akcja:'kolejka_ustaw', id:Number(t.dataset.kg), godz_szac:t.value}));
+  if(t.dataset.kd) rob(()=>apiPost(API,{akcja:'kolejka_ustaw', id:Number(t.dataset.kd), plan_dzien:t.value}));
+  if(t.dataset.km) rob(()=>apiPost(API,{akcja:'kolejka_ustaw', id:Number(t.dataset.km), obrzeze_mb:t.value}));
 });
 
 // ── Kolejki stanowisk (Daniel układa kolejność) ──
@@ -133,17 +135,19 @@ async function kolejka(s){
   const nazwa = {oklejarka:'Oklejarka', lakiernia:'Lakiernia', cnc:'CNC'}[s];
   let h = '<div class="fil"><b>'+nazwa+': '+K.length+' w kolejce</b><button class="b2" id="uzup" title="Dodaje zlecenia z montażem w 6 tygodni, którym brakuje tego kroku">Uzupełnij kolejkę</button>'
     + '<span class="m">Kolejność: strzałki ▲▼. Pracownicy widzą ją na ekranie przy maszynie.</span></div>';
-  h += '<div class="sc"><table class="pz"><thead><tr><th>#</th><th>Zlecenie</th><th>Termin (M-7)</th><th>Stan</th><th>Szac. h</th><th></th></tr></thead><tbody>';
+  h += '<div class="sc"><table class="pz"><thead><tr><th>#</th><th>Zlecenie</th><th>Termin (M-7)</th><th>Stan</th><th>Plan dzień</th>'+(s==='oklejarka'?'<th>Obrzeże mb</th>':'')+'<th>Szac. h</th><th></th></tr></thead><tbody>';
   K.forEach((k,i)=>{
     h += '<tr><td>'+(i+1)+'</td><td><a href="order_details.html?id='+k.order_id+'#przebieg"><b>'+E(k.klient)+'</b></a>'+(k.miasto?', '+E(k.miasto):'')+'<div class="m">'+E(k.przedmiot||'')+(k.opis?' · '+E(k.opis):'')+(s!=='cnc'?(k.pociete?' · ✔ pocięte':' · jeszcze nie pocięte'):'')+(Number(k.polysk)?' · połysk':'')+'</div></td>'
       + '<td'+(k.spozniony?' style="color:#d6402b;font-weight:600"':'')+'>'+kr(k.termin)+'<div class="m">montaż '+kr(k.montaz)+'</div></td>'
       + '<td>'+({czeka:'czeka', w_toku:'w toku od '+godz(k.start_at), problem:'⚠ '+E(k.problem||'problem')}[k.stan]||E(k.stan))+(k.etap_nazwa?'<div class="m">etap: '+E(k.etap_nazwa)+(k.schnie?' · schnie do '+godz(k.schnie_do):'')+'</div>':'')+(k.osoby?'<div class="m">'+E(k.osoby)+'</div>':'')+'</td>'
+      + '<td><input type="date" data-kd="'+k.id+'" value="'+E(k.plan_dzien||'')+'"></td>'
+      + (s==='oklejarka'?'<td><input type="text" data-km="'+k.id+'" value="'+E(k.obrzeze_mb??'')+'" placeholder="'+E(k.obrzeze_rozpiska!=null?Math.round(k.obrzeze_rozpiska):'')+'" title="Puste = z rozpiski" style="width:64px"></td>':'')
       + '<td><input type="text" data-kg="'+k.id+'" value="'+E(k.godz_szac||'')+'" style="width:52px"></td>'
       + '<td style="white-space:nowrap"><button class="b2" data-up="'+i+'">▲</button><button class="b2" data-dn="'+i+'">▼</button>'
       + (k.stan==='problem'?'<button class="b2" data-ka="cofnij" data-id="'+k.id+'">Rozwiązane</button>':'')
       + '<button class="b2" data-ka="'+(s==='lakiernia'?'etap_dalej':'skonczone')+'" data-id="'+k.id+'" title="Zaznacz z panelu">'+(s==='lakiernia'?'Następny etap':'Skończone')+'</button><button class="b2" data-ku="'+k.id+'" title="Usuń z kolejki">✕</button></td></tr>';
   });
-  if(!K.length) h += '<tr><td colspan="6" class="m">Kolejka pusta. „Uzupełnij kolejkę” doda zlecenia z montażem w najbliższych 6 tygodniach.</td></tr>';
+  if(!K.length) h += '<tr><td colspan="8" class="m">Kolejka pusta. „Uzupełnij kolejkę” doda zlecenia z montażem w najbliższych 6 tygodniach.</td></tr>';
   h += '</tbody></table></div>';
   if(r.zrobione.length) h += '<div class="grp">Skończone w ostatnich 3 dniach</div>'+r.zrobione.map(k=>'<div class="m">'+godz(k.koniec_at)+' – '+E(k.klient)+(k.start_at?' ('+Math.round((new Date(k.koniec_at.replace(' ','T'))-new Date(k.start_at.replace(' ','T')))/36e5*10)/10+' h)':'')+(k.osoby?' · '+E(k.osoby):'')+'</div>').join('');
   $('widok').innerHTML = h;
