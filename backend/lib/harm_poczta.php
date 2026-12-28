@@ -221,6 +221,7 @@ function harm_poczta_mail(PDO $pdo, HarmImap $im, string $folder, int $uid, arra
   if ($st->fetchColumn()) return;   // ta sama wiadomość w innym folderze (np. Wysłane + folder dostawcy)
   $stat['nowe']++;
   $folder = mb_convert_encoding($folder, 'UTF-8', 'UTF7-IMAP');
+  if ($kier = harm_mail_od_kierownictwa($pdo, $m)) { harm_mail_odpowiedz_obsluz($pdo, $kier, $m, $mid, $folder, $uid, $stat); return; }   // Kamil/Daniel odpowiada na mail panelu
   // stare maile przełożone przez Dominikę do folderu dostają nową datę na serwerze (SINCE) – liczy się data z nagłówka
   $odDaty = (string)harm_stan($pdo, 'poczta_od', envv('HARMONOGRAM_POCZTA_OD', '2026-12-14'));
   if (strtotime($m['data']) < strtotime($odDaty) - 2 * 86400) {
@@ -279,8 +280,54 @@ function harm_raport_html(PDO $pdo): array {
   $h .= '<h3 style="margin:14px 0 2px">🔧 Montaże dziś i jutro</h3>' . $lista(array_map(fn($m) => '<b>' . $m['d'] . '</b> #' . (int)$m['id'] . ' ' . $e($m['klient']) . ($m['miasto'] ? ', ' . $e($m['miasto']) : ''), $mont));
   $h .= '<h3 style="margin:14px 0 2px">📋 Etapy na dziś i jutro</h3>' . $lista(array_map(fn($x) => '#' . (int)$x['zamowienie_id'] . ' ' . $e($x['klient']) . ' – ' . $e(HARM_ETAPY[$x['etap']] ?? $x['etap']) . ' (' . $e($x['plan_od'] ? date('d.m', strtotime($x['plan_od'])) : '?') . '–' . $e($x['plan_do'] ? date('d.m', strtotime($x['plan_do'])) : '?') . ')', $etapy));
   $h .= '<h3 style="margin:14px 0 2px">⏳ Zlecenia czekające na materiały</h3>' . $lista(array_map(fn($c) => '#' . (int)$c['order_id'] . ' ' . $e($c['klient']) . ' – ' . $e($c['dostawca'] ?: 'dostawca?') . ($c['termin'] ? ', termin ' . $c['termin'] : ', termin nieznany'), $czeka));
-  $h .= '<h3 style="margin:14px 0 2px">❓ Otwarte pytania od AI (' . count($pyt) . ')</h3>' . $lista(array_map(fn($p) => $e(mb_substr($p['tresc'], 0, 220)), array_slice($pyt, 0, 15)));
-  $h .= '<p style="margin:16px 0 4px"><a href="' . $e(rtrim((string)envv('BASE_URL', 'https://panel.smartmeble.pl'), '/')) . '/frontend/harmonogram_ai.html" style="color:#4d7c0f;font-weight:bold">Otwórz Harmonogram AI →</a></p></div>';
+  $h .= '<h3 style="margin:14px 0 2px">❓ Otwarte pytania od AI (' . count($pyt) . ')</h3>' . $lista(array_map(fn($p) => '<b>[pytanie ' . (int)$p['id'] . ']</b> ' . $e(mb_substr($p['tresc'], 0, 220)) . ($p['opcje'] ? ' <span style="color:#6b7280">(' . $e(implode(' / ', $p['opcje'])) . ')</span>' : ''), array_slice($pyt, 0, 15)));
+  $h .= '<p style="margin:16px 0 4px"><a href="' . $e(rtrim((string)envv('BASE_URL', 'https://panel.smartmeble.pl'), '/')) . '/frontend/harmonogram_ai.html" style="color:#4d7c0f;font-weight:bold">Otwórz Harmonogram AI →</a></p>' . harm_mail_stopka_odpowiedzi() . '</div>';
   return ['html' => $h, 'koszty_html' => '<p style="font:13px Arial,sans-serif;color:#6b7280;border-top:1px solid #e5e7eb;padding-top:8px;margin-top:16px">' . $e(harm_koszty_tekst($k)) . '</p>',
     'temat' => 'Harmonogram ' . date('d.m') . ': dostawy ' . count($dost) . ', montaże ' . count($mont) . ', pytania ' . count($pyt)];
+}
+
+// ── odpowiedzi Kamila i Daniela na maile panelu (raport 7:00, „Na dziś”) – 2026-12-28 ──
+// Maile panelu do kierownictwa mają Reply-To = skrzynka czytana przez panel (zamowienia@). Odpowiedź z adresu Kamila/Daniela
+// z tematem „Re: …” trafia do czatu Harmonogramu AI (te same narzędzia co w panelu i konektorze), a wynik wraca mailem.
+function harm_odpowiedzi_adres(): string { return (string)envv('HARMONOGRAM_ODPOWIEDZI', 'zamowienia@smartmeble.pl'); }
+function harm_mail_stopka_odpowiedzi(): string {
+  return '<p style="font:13px/1.5 Arial,sans-serif;color:#374151;background:#f3f4f6;border-radius:8px;padding:8px 12px;margin:14px 0 4px">✉️ <b>Możesz po prostu odpowiedzieć na tego maila</b>, np. „pytanie 12: tak”, „sprawa 5 zrobiona”, „przesuń montaż Nowaka na 14.01”, „co z dostawą do Rączki?”. AI panelu zapisze to w panelu (ślad w dzienniku, da się cofnąć) i odpisze, co zrobiło.</p>';
+}
+function harm_mail_od_kierownictwa(PDO $pdo, array $m): ?array {
+  if (!preg_match('/^\s*(re|odp|odp\.|aw|fwd?)\s*:/iu', $m['temat'])) return null;
+  if (!preg_match('/harmonogram|na dziś|przebieg|panel/iu', $m['temat'])) return null;
+  if (!preg_match('/[\w.+-]+@[\w.-]+/u', mb_strtolower($m['od']), $x)) return null;
+  foreach (harm_dozwoleni() as $id) { $u = harm_uzytkownik($pdo, $id); if ($u && (int)$u['is_active'] === 1 && mb_strtolower(trim((string)$u['email'])) === $x[0]) return $u; }
+  return null;
+}
+/** Tekst odpowiedzi bez cytatu + cytowany mail (kontekst: do czego się odnosi). */
+function harm_mail_bez_cytatu(string $t): array {
+  $t = str_replace("\r", '', $t);
+  $wz = '/^(>|W dniu .*(napisał|pisze)|On .*wrote|Dnia .*napisał|-{2,}\s*(Original|Oryginalna|Wiadomość|Forwarded)|Od:\s|From:\s|Wysłano z |Sent from )/mu';
+  if (preg_match($wz, $t, $mm, PREG_OFFSET_CAPTURE)) return [trim(substr($t, 0, $mm[0][1])), trim(preg_replace('/^>\s?/mu', '', substr($t, $mm[0][1])))];
+  return [trim($t), ''];
+}
+function harm_mail_markdown_html(string $t): string {
+  $h = htmlspecialchars($t, ENT_QUOTES, 'UTF-8');
+  $h = preg_replace(['/\*\*(.+?)\*\*/u', '/^#{1,4}\s*(.+)$/mu', '/^\s*[-*•]\s+(.+)$/mu'], ['<b>$1</b>', '<b>$1</b>', '• $1'], $h);
+  return '<div style="font:15px/1.55 Arial,sans-serif;color:#1f2937;max-width:700px">' . nl2br($h) . '</div>';
+}
+function harm_mail_odpowiedz_obsluz(PDO $pdo, array $u, array $m, string $mid, string $folder, int $uid, array &$stat): void {
+  [$tresc, $cytat] = harm_mail_bez_cytatu((string)$m['tekst']);
+  $pdo->prepare("INSERT INTO harm_poczta_maile(message_id,folder,uid,od,do_kogo,temat,data,zalaczniki,wynik,utworzono) VALUES(?,?,?,?,?,?,?,'','odpowiedz',NOW())")
+    ->execute([$mid, $folder, $uid, mb_substr($m['od'], 0, 250), mb_substr($m['do'], 0, 250), mb_substr($m['temat'], 0, 400), $m['data']]);
+  $stat['odpowiedzi'] = ($stat['odpowiedzi'] ?? 0) + 1;
+  if ($tresc === '') return;
+  $st = $pdo->prepare("SELECT COUNT(*) FROM harm_czat WHERE user_id=? AND tresc LIKE '(e-mail)%' AND utworzono >= CURDATE()"); $st->execute([(int)$u['id']]);
+  if ((int)$st->fetchColumn() >= 30) { error_log('[panel] odpowiedzi mailowe: limit dzienny ' . $u['full_name']); return; }
+  $pdo->prepare("INSERT INTO harm_czat(user_id,autor,rola,tresc,utworzono) VALUES(?,?,'user',?,NOW())")->execute([(int)$u['id'], $u['full_name'],
+    '(e-mail) ' . mb_substr($tresc, 0, 6000) . ($cytat !== '' ? "\n\n[Odpowiedź na mail panelu „" . preg_replace('/^\s*((re|odp|aw)\s*:\s*)+/iu', '', $m['temat']) . "” – jego treść, do której się odnosi:]\n" . mb_substr($cytat, 0, 5000) : '')]);
+  $GLOBALS['harm_zrodlo'] = 'poczta';
+  try { $id = harm_odpowiedz($pdo, $u); } finally { unset($GLOBALS['harm_zrodlo']); }
+  $r = $pdo->query('SELECT tresc, akcje_json FROM harm_czat WHERE id=' . (int)$id)->fetch(PDO::FETCH_ASSOC);
+  $html = harm_mail_markdown_html((string)$r['tresc']);
+  if (!empty($r['akcje_json'])) $html .= '<p style="font:14px Arial,sans-serif"><a href="' . htmlspecialchars(rtrim((string)envv('BASE_URL', 'https://panel.smartmeble.pl'), '/')) . '/frontend/harmonogram_ai.html" style="color:#4d7c0f;font-weight:bold">Propozycje do zatwierdzenia / Cofnij →</a></p>';
+  $html .= harm_mail_stopka_odpowiedzi();
+  $temat = preg_match('/^\s*(re|odp)\s*:/iu', $m['temat']) ? $m['temat'] : 'Re: ' . $m['temat'];
+  smtp_send($u['email'], envv('SMTP_FROM', 'powiadomienia@smartmeble.pl'), 'Panel – Harmonogram AI', $temat, $html, harm_odpowiedzi_adres());
 }

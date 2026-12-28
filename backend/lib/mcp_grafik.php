@@ -87,7 +87,7 @@ function mcp_kod(): string { return substr(str_replace(['+', '/', '='], '', base
 // ── definicje narzędzi (MCP tools/list) ──
 function mcp_narzedzia(): array {
   $data = ['type' => 'string', 'description' => 'Data RRRR-MM-DD'];
-  return [
+  return array_merge([
     ['name' => 'pracownicy', 'description' => 'Lista pracowników panelu (id, imię i nazwisko, rola). Id są potrzebne do grafiku i przypisań.',
       'inputSchema' => ['type' => 'object', 'properties' => ['tylko_aktywni' => ['type' => 'boolean', 'default' => true], 'szukaj' => ['type' => 'string', 'description' => 'Fragment nazwiska/imienia']]],
       'annotations' => ['readOnlyHint' => true]],
@@ -173,8 +173,9 @@ function mcp_narzedzia(): array {
       'annotations' => ['readOnlyHint' => true]],
     ['name' => 'harmonogram_zlecenie_dodaj', 'description' => 'Dodaje zlecenie zmiany w panelu (nowa funkcja, pole, widok, raport, poprawka), gdy czegoś nie da się zrobić dostępnymi narzędziami. Realizuje je programista (sesja Claude Code panelu) po akceptacji Kamila; Kamil dostaje maila. Opisz konkretnie: co, gdzie w panelu, dla kogo, przykład.',
       'inputSchema' => ['type' => 'object', 'properties' => ['tytul' => ['type' => 'string'], 'opis' => ['type' => 'string'], 'uzasadnienie' => ['type' => 'string'], 'przyklad' => ['type' => 'string'], 'priorytet' => ['type' => 'string', 'enum' => ['niski', 'sredni', 'wysoki']]], 'required' => ['tytul', 'opis']]],
-  ];
+  ], mcp_przeb_narzedzia());
 }
+function mcp_przeb_narzedzia(): array { require_once __DIR__ . '/przeb_mcp.php'; return przeb_mcp_narzedzia(); }
 
 // ── Harmonogram AI w konektorze ──
 function mcp_harm(PDO $pdo, array $user, string $nazwa, array $a): array {
@@ -292,6 +293,10 @@ function mcp_wywolaj_wew(PDO $pdo, array $user, string $nazwa, array $a): array 
     case 'harmonogram_ustalenia': case 'harmonogram_ustalenie_dodaj': case 'harmonogram_ustalenie_nieaktualne': case 'harmonogram_dziennik': case 'harmonogram_cofnij':
     case 'harmonogram_do_decyzji': case 'harmonogram_decyzja':
     case 'harmonogram_raporty': case 'harmonogram_do_dorobienia': case 'harmonogram_dorobienie_zmien': case 'harmonogram_whatsapp_napisz': return mcp_harm($pdo, $user, $nazwa, $a);
+  }
+  if (str_starts_with($nazwa, 'przebieg_')) {
+    require_once __DIR__ . '/przeb_mcp.php';
+    try { return przeb_mcp_wykonaj($pdo, $user, $nazwa, $a, 'claude'); } catch (HarmBlad $e) { throw new McpBlad($e->getMessage()); }
   }
   throw new McpBlad("Nieznane narzędzie: {$nazwa}");
 }

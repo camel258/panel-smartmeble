@@ -514,6 +514,8 @@ function harm_narzedzia(): array {
   foreach (mcp_narzedzia() as $t) if (in_array($t['name'], HARM_MCP_DOZWOLONE, true))
     $o[] = ['name' => $t['name'], 'description' => str_ends_with($t['name'], '_zmien') || $t['name'] === 'uwagi_dodaj' ? harm_opis_narzedzia($t['name'], $t['description']) : $t['description'],
       'input_schema' => $t['inputSchema']];
+  require_once __DIR__ . '/przeb_mcp.php';
+  foreach (przeb_mcp_narzedzia() as $t) $o[] = ['name' => $t['name'], 'description' => $t['description'], 'input_schema' => $t['inputSchema']];
   $d = ['type' => 'string', 'description' => 'Data RRRR-MM-DD'];
   $etapy = implode(', ', array_keys(HARM_ETAPY));
   $o[] = ['name' => 'etapy', 'description' => "Etapy zleceń ($etapy) z planowanymi i faktycznymi datami, godzinami, osobami i statusem. Filtr: zlecenie albo zakres dat.",
@@ -551,6 +553,7 @@ function harm_narzedzia(): array {
 
 /** Wykonanie narzędzia; $akcje – zbiera podglądy do przycisków „Zatwierdź”. */
 function harm_wykonaj(PDO $pdo, array $user, string $nazwa, array $a, array &$akcje): array {
+  if (str_starts_with($nazwa, 'przebieg_')) { require_once __DIR__ . '/przeb_mcp.php'; return przeb_mcp_wykonaj($pdo, $user, $nazwa, $a, $GLOBALS['harm_zrodlo'] ?? 'czat_ai'); }
   if (in_array($nazwa, HARM_MCP_DOZWOLONE, true)) {
     $w = mcp_wywolaj($pdo, $user, $nazwa, $a);
     if (isset($w['PODGLAD'], $w['kod']))

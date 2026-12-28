@@ -173,10 +173,10 @@ function can_edit_field($userId, $field) {
 
 // Wysyłka przez SMTP (dane w config/.env: SMTP_HOST/PORT/USER/PASS). Na VPS nie ma serwera pocztowego,
 // więc zamiast mail() używamy PHPMailer (pakiet libphp-phpmailer); bez niego – awaryjnie mail().
-function smtp_send($to, $from, $fromName, $subject, $html){
+function smtp_send($to, $from, $fromName, $subject, $html, $replyTo = null){
   $auto = '/usr/share/php/libphp-phpmailer/autoload.php';
   if (!is_file($auto) || envv('SMTP_HOST','') === '') {
-    $hdr = "MIME-Version: 1.0\r\nContent-type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\nFrom: ".$fromName." <".$from.">\r\n";
+    $hdr = "MIME-Version: 1.0\r\nContent-type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: quoted-printable\r\nFrom: ".$fromName." <".$from.">\r\n" . ($replyTo ? "Reply-To: ".$replyTo."\r\n" : '');
     return @mail($to, '=?UTF-8?B?'.base64_encode($subject).'?=', quoted_printable_encode($html), $hdr);
   }
   require_once $auto;
@@ -191,6 +191,7 @@ function smtp_send($to, $from, $fromName, $subject, $html){
     $m->SMTPSecure = ((int)envv('SMTP_PORT', 587) === 465) ? 'ssl' : 'tls';
     $m->CharSet = 'UTF-8';
     $m->setFrom(envv('SMTP_FROM', $from), $fromName);
+    if ($replyTo) $m->addReplyTo($replyTo);
     foreach (array_filter(array_map('trim', explode(',', (string)$to))) as $addr) $m->addAddress($addr);
     $m->isHTML(true);
     $m->Subject = $subject;

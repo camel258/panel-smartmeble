@@ -27,7 +27,7 @@ try {
     foreach ($do as $u) {
       $html = $r['html'] . (in_array((int)$u['id'], $kosztyDla, true) ? $r['koszty_html'] : '');
       if (!empty($opcje['pokaz'])) { echo "DO: {$u['email']}\nTEMAT: {$r['temat']}\n" . strip_tags(str_replace(['</li>', '</h3>', '</p>'], "\n", $html)) . "\n\n"; continue; }
-      $ok = smtp_send($u['email'], envv('SMTP_FROM', 'powiadomienia@smartmeble.pl'), 'Panel – Harmonogram AI', $r['temat'], $html);
+      $ok = smtp_send($u['email'], envv('SMTP_FROM', 'powiadomienia@smartmeble.pl'), 'Panel – Harmonogram AI', $r['temat'], $html, harm_odpowiedzi_adres());
       $log(($ok ? 'wysłano' : 'BŁĄD wysyłki') . ' do ' . $u['email']);
     }
   } else { fwrite(STDERR, "Użycie: harmonogram.php poczta|raport\n"); exit(2); }

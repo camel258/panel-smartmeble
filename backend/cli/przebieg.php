@@ -7,6 +7,7 @@ if (PHP_SAPI !== 'cli') exit;
 $_SERVER['REQUEST_METHOD'] = 'CLI';
 require_once __DIR__ . '/../../config/config.php';
 require_once __DIR__ . '/../lib/przebieg.php';
+require_once __DIR__ . '/../lib/harm_poczta.php';
 
 $tryb = $argv[1] ?? 'biezace'; $proba = in_array('--proba', $argv, true);
 $pdo = db(); harm_schemat($pdo); przeb_schemat($pdo);
@@ -68,8 +69,9 @@ if ($tryb === 'poranek') {
     if (is_array($odb) && !in_array($uid, $odb, true)) continue;
     $u = harm_uzytkownik($pdo, (int)$uid); if (!$u || !$u['email'] || !(int)$u['is_active']) continue;
     $temat = 'Na dziś (' . przeb_krotko(przeb_dzis()) . '): ' . $tytul;
+    $kierownik = in_array((int)$uid, harm_dozwoleni(), true);
     if ($proba) { $log('→ ' . $u['full_name'] . ': ' . $temat . ' [' . mb_strlen(strip_tags($html)) . ' zn.]'); continue; }
-    $ok = @smtp_send($u['email'], envv('SMTP_FROM', 'powiadomienia@smartmeble.pl'), 'Panel – Przebieg zleceń', $temat, przeb_mail_html($temat, '<p>Dzień dobry, ' . htmlspecialchars(harm_imie($u)) . '!</p>' . $html));
+    $ok = @smtp_send($u['email'], envv('SMTP_FROM', 'powiadomienia@smartmeble.pl'), 'Panel – Przebieg zleceń', $temat, przeb_mail_html($temat, '<p>Dzień dobry, ' . htmlspecialchars(harm_imie($u)) . '!</p>' . $html . ($kierownik ? harm_mail_stopka_odpowiedzi() : '')), $kierownik ? harm_odpowiedzi_adres() : null);
     $log('→ ' . $u['full_name'] . ': ' . ($ok ? 'wysłano' : 'BŁĄD wysyłki'));
   }
   exit;
