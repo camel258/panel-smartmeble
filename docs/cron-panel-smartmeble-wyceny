@@ -1,0 +1,3 @@
+# Panel Smartmeble – eksport wycen ze strony do /srv/agenci/wyceny/<numer>/ (odczyt dla SFTP firmaasystent) + usuwanie folderów > 60 dni.
+# Prośba Kamila 2027-01-01. Skrypt: backend/cli/wyceny_eksport.php. Log: /var/log/panel-smartmeble-wyceny.log
+*/2 * * * * panel php /var/www/panel.smartmeble.pl/public_html/backend/cli/wyceny_eksport.php >> /var/log/panel-smartmeble-wyceny.log 2>&1
